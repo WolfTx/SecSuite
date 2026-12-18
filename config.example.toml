@@ -1,0 +1,50 @@
+# SecSuite — Beispiel-Konfiguration / example configuration
+#
+# Kopiere diese Datei nach `config.toml` und passe sie an deine Maschine an:
+#     cp config.example.toml config.toml
+# `config.toml` und `branding/` sind in .gitignore — deine Angaben bleiben lokal.
+#
+# Copy this file to `config.toml` and adjust it to your machine.
+# `config.toml` and `branding/` are gitignored, so your settings stay local.
+
+[branding]
+# Eigene Version branden: Name, Organisation und optional ein Logo (Pfad relativ
+# zur Projektwurzel; z. B. "branding/mylogo.png"). Leer = neutraler Standard.
+app_name = "SecSuite"
+org      = "SecSuite"
+logo     = ""
+
+[paths]
+# Externe Dienste, die SecSuite nur ANSTEUERT (nicht Teil dieses Repos):
+#   artex_dir = Clone des ARTEX-Projekts (für die ARTEX-Integration). Leer = aus.
+#   ki_dir    = Verzeichnis deines LLM-Routers (Start/Stop-Skript). Leer = kein Steuern.
+# Siehe README (Abschnitte ARTEX / Modelle) und MODELS.md.
+artex_dir = ""
+ki_dir    = ""
+
+[llm]
+# SecSuite spricht einen OpenAI-kompatiblen Endpoint an (http://host:port/v1).
+host          = "127.0.0.1"
+port          = 8090
+default_model = "local"
+
+# Auswahl im Modell-Dropdown. profile = der Modellname, den dein Endpoint/Router erwartet.
+[[llm.models]]
+key     = "local"
+label   = "Lokales Modell"
+profile = "default"
+
+# Optional, nur für die ARTEX-Integration: Name des Profils in der ARTEX-DB,
+# auf das beim Modellwechsel umgestellt wird. Ohne ARTEX weglassen.
+# artex_profile = "mein-artex-profil"
+
+# Beispiel für ein zweites Modell (z. B. ein Fallback):
+# [[llm.models]]
+# key     = "fallback"
+# label   = "Fallback-Modell"
+# profile = "mein-fallback-profil"
+
+[network]
+# Interfaces, die SecSuite NIE umkonfiguriert und nur mit Warnhinweis zeigt
+# (z. B. dein Heimnetz-Kabel). Leer = keines besonders schützen.
+protected_interfaces = []

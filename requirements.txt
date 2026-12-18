@@ -1,0 +1,6 @@
+# SecSuite — Python-Abhängigkeiten der GUI
+# (beim ersten Start automatisch über secsuite/deps.py nachgezogen)
+
+PySide6>=6.6      # GUI (Qt for Python) — benötigt
+requests>=2.31    # KI-Auswertung über den lokalen Router 'ki' — benötigt
+PyYAML>=6.0       # optional: spätere Presets/Export

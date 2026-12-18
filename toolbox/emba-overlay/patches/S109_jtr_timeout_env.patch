@@ -1,0 +1,17 @@
+diff --git a/modules/S109_jtr_local_pw_cracking.sh b/modules/S109_jtr_local_pw_cracking.sh
+index c0145d1..90d1ddf 100755
+--- a/modules/S109_jtr_local_pw_cracking.sh
++++ b/modules/S109_jtr_local_pw_cracking.sh
+@@ -36,7 +36,11 @@ S109_jtr_local_pw_cracking() {
+   local lJTR_FINAL_STAT=""
+   local lCRACKED_HASH=""
+   local lCRACKED=0
+-  local lJTR_TIMEOUT="3600"
++  # SecSuite-Patch (18.12.2026): Laufzeit per Env steuerbar machen. Upstream fest
++  # auf 3600 s PRO Hash-Format -> bei mehreren Formaten stundenlanger Deadlock, der
++  # den Abschluss-Aggregator blockiert. Mit JTR_TIMEOUT=<Sekunden> begrenzt die Suite
++  # das Cracking bewusst (GUI-Option "John-Zeitbudget"). Ohne Env unveraendert 3600.
++  local lJTR_TIMEOUT="${JTR_TIMEOUT:-3600}"
+   # optional wordlist for JTR - if no wordlist is there JTR runs in default mode
+   local lJTR_WORDLIST="${CONFIG_DIR}/jtr_wordlist.txt"
+   local lJTR_FORMATS_ARR=()

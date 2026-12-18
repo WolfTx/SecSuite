@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+*.log
+.venv/
+venv/
+dist/
+build/
+*.spec.bak
+# Scan-Ergebnisse gehören nicht ins Repo
+SecSuite-Ergebnisse/
+*.nmap
+*.masscan
+# EMBA-Repo wird geklont, nicht eingecheckt (siehe README „Sidecar-Images")
+toolbox/emba-src/
+# Lokale, maschinenspezifische Konfiguration + eigenes Branding (nie einchecken)
+config.toml
+branding/
+# Interne Arbeitsprotokolle gehören nicht ins öffentliche Repo
+SecSuite-Aufbau-*.md
