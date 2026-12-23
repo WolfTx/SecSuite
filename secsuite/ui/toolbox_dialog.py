@@ -3,14 +3,16 @@ Rückweg (datierte Tags). Der Build streamt live in das Log-Feld dieses Dialogs.
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout,
+    QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
+    QVBoxLayout,
 )
 
 from .. import tool_registry
 from ..backend import docker_backend, emba_backend
 from ..backend.runner import CallRunner, ProcRunner
 from ..i18n import tr
+from .safety import guard
+from .widgets import Card, Combo, label
 
 
 class ToolboxDialog(QDialog):
@@ -18,7 +20,7 @@ class ToolboxDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("tb.title"))
         self.setModal(False)
-        self.resize(760, 520)
+        self.resize(920, 680)
         self._proc: ProcRunner | None = None
         # Mehrere Hintergrund-Aufrufe können gleichzeitig laufen (Status, Prüfen,
         # Verify …). Jeder wird in der Liste gehalten, bis sein QThread fertig ist
@@ -28,15 +30,19 @@ class ToolboxDialog(QDialog):
         self._status_busy = False
 
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(14)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("font-family: monospace;")
-        lay.addWidget(self.status)
+        self.status.setProperty("mono", True)
+        card = Card()
+        card.body.addWidget(self.status)
+        lay.addWidget(card)
 
         # Rückweg-Auswahl
         rb = QHBoxLayout()
-        self.cmb_tags = QComboBox()
+        self.cmb_tags = Combo()
         self.btn_rollback = QPushButton(tr("tb.rollback"))
         self.btn_rollback.clicked.connect(self._rollback)
         rb.addWidget(QLabel("↩"))
@@ -45,9 +51,9 @@ class ToolboxDialog(QDialog):
         lay.addLayout(rb)
 
         # Sidecar-Images (ZAP, EMBA): eigenständig, per docker pull bezogen
-        lay.addWidget(QLabel(tr("tb.sidecars")))
+        lay.addWidget(label(tr("tb.sidecars"), "head"))
         sc = QHBoxLayout()
-        self.cmb_sidecar = QComboBox()
+        self.cmb_sidecar = Combo()
         for s in docker_backend.SIDECARS:
             self.cmb_sidecar.addItem(s["label"], s["key"])
         self.btn_sc_pull = QPushButton(tr("tb.sc.pull"))
@@ -81,8 +87,12 @@ class ToolboxDialog(QDialog):
 
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setStyleSheet("font-family: monospace;")
+        self.log.setProperty("mono", True)
         lay.addWidget(self.log, 1)
+
+        # Kein Knopf reagiert auf Enter: „Zurücksetzen auf …" stünde sonst vorn.
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
 
         self.refresh_status()
 
@@ -99,6 +109,7 @@ class ToolboxDialog(QDialog):
             pass
 
     # ------------------------------------------------------------------ Status ----
+    @guard
     def refresh_status(self) -> None:
         """Status einsammeln — die docker-Abfragen laufen im Hintergrund (S1),
         damit ein langsamer/wedged Daemon den UI-Thread nie einfriert."""
@@ -121,6 +132,7 @@ class ToolboxDialog(QDialog):
             "feeds": emba_backend.feed_status(),
         }
 
+    @guard
     def _apply_status(self, data) -> None:
         """Läuft im UI-Thread: nur Widgets füllen, keine docker-Aufrufe."""
         self._status_busy = False
@@ -154,6 +166,7 @@ class ToolboxDialog(QDialog):
         self.status.setText(f"[Fehler] {err}")
 
     # ------------------------------------------------------------- Tools prüfen ----
+    @guard
     def _check_tools(self) -> None:
         self._append(tr("tb.checking"))
         bins = []
@@ -168,6 +181,7 @@ class ToolboxDialog(QDialog):
         self._track(w)
         w.start()
 
+    @guard
     def _check_done(self, result) -> None:
         present, missing = result
         self._append(f"{len(present)} {tr('tb.present')}, {len(missing)} {tr('tb.missing')}")
@@ -175,6 +189,7 @@ class ToolboxDialog(QDialog):
             self._append(f"  {tr('tb.missing')}: {', '.join(missing)}")
 
     # ----------------------------------------------------------------- Sidecars ----
+    @guard
     def _pull_sidecar(self) -> None:
         key = self.cmb_sidecar.currentData()
         sc = next((s for s in docker_backend.SIDECARS if s["key"] == key), None)
@@ -189,6 +204,7 @@ class ToolboxDialog(QDialog):
         self._proc.done.connect(self._build_done)
         self._proc.start()
 
+    @guard
     def _verify_sidecar(self) -> None:
         key = self.cmb_sidecar.currentData()
         self._append(f"[verify {key} …]")
@@ -200,6 +216,7 @@ class ToolboxDialog(QDialog):
         w.start()
 
     # -------------------------------------------------------------------- Build ----
+    @guard
     def _build(self, mode: str) -> None:
         if mode == "update":
             if QMessageBox.question(self, tr("tb.title"), tr("tb.update.warn")) != QMessageBox.Yes:
@@ -211,16 +228,19 @@ class ToolboxDialog(QDialog):
         self._proc.done.connect(self._build_done)
         self._proc.start()
 
+    @guard
     def _build_done(self, rc: int) -> None:
         self._append(f"[{tr('tb.done')} — rc={rc}]")
         self._set_busy(False)
         self.refresh_status()
 
+    @guard
     def _cancel(self) -> None:
         if self._proc:
             self._proc.cancel()
             self._append("[abgebrochen]")
 
+    @guard
     def _rollback(self) -> None:
         tag = self.cmb_tags.currentText().strip()
         if not tag:
@@ -257,10 +277,14 @@ class ToolboxDialog(QDialog):
         # Kein QThread darf das Fenster überleben (sonst „QThread: Destroyed while
         # thread is still running"). Erst den Build/Stream stoppen, dann alle
         # Hintergrund-Worker abwarten (S2).
-        if self._proc and self._proc.isRunning():
-            self._proc.cancel()
-            self._proc.wait(5000)
-        for w in list(self._workers):
-            if w.isRunning():
-                w.wait(5000)
+        try:
+            if self._proc and self._proc.isRunning():
+                self._proc.cancel()
+                self._proc.wait(5000)
+            for w in list(self._workers):
+                if w.isRunning():
+                    w.wait(5000)
+        except Exception as exc:  # noqa: BLE001 — Schließen darf nie scheitern
+            import sys
+            sys.stderr.write(f"[SecSuite] Toolbox closeEvent: {exc}\n")
         super().closeEvent(event)

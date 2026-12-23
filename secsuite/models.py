@@ -87,6 +87,8 @@ class Tool:
     command: list                 # Token-Template, siehe Modulkopf
     desc_de: str = ""
     desc_en: str = ""
+    help_de: str = ""             # ausführlichere Hilfe (für das „?"-Popover); leer = desc
+    help_en: str = ""
     options: list = field(default_factory=list)   # list[ToolOption]
     default_enabled: bool = False
     doc_url: str = ""

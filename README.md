@@ -1,203 +1,288 @@
+<!-- Language / Sprache -->
+**English** · [Deutsch](README.de.md)
+
 # SecSuite
 
-Grafischer **Leitstand** für **autorisierte** Sicherheitsprüfungen. Unter einer
-PySide6-Oberfläche bündelt SecSuite drei Aufgabentypen (lokales Netz, Webseite,
-Firmware), eine Docker-Pentest-Toolbox, zwei Sidecar-Images (OWASP ZAP, EMBA) und
-eine lokale KI-Auswertung über ein OpenAI-kompatibles Endpoint. Optional lässt sich
-**ARTEX** (LLM-gesteuerte Pentest-Agenten) als Bridge starten.
+Graphical **control desk** for **authorized** security testing. Under one PySide6
+interface, SecSuite bundles three task types (local network, website, firmware), a
+Docker pentest toolbox, two sidecar images (OWASP ZAP, EMBA) and a local AI analysis
+over an OpenAI-compatible endpoint. Optionally it can start **ARTEX** (LLM-driven
+pentest agents) and **strix** (an agentic pentest) as a bridge.
 
-> ⚠️ **Nur für autorisierte Nutzung.** Dieses Werkzeug führt aktive
-> Sicherheitsprüfungen durch. Prüfe ausschließlich Systeme, für die du eine
-> **ausdrückliche, schriftliche Erlaubnis** hast. Vor jedem Lauf steht ein
-> Autorisierungs-Dialog; intrusive Werkzeuge (Brute-Force/Exploitation) sind
-> standardmäßig aus. Die Verantwortung für den rechtmäßigen Einsatz liegt bei dir.
+> ⚠️ **Authorized use only.** This tool performs active security testing. Only test
+> systems for which you have **explicit, written permission**. Every run is preceded
+> by an authorization dialog; intrusive tools (brute force / exploitation) are off by
+> default. Responsibility for lawful use is yours.
 
-Dieses Repo enthält die **Quellen und den Aufbauweg**, nicht das fertig gebaute
-System. Nach dem Klonen baust du mit einem Skript einen lauffähigen Stand
-(siehe [Schnellstart](#schnellstart)).
+This repository holds the **sources and the build path**, not the finished, built
+system. After cloning you build a runnable state with one script (see
+[Quick start](#quick-start)).
 
 ---
 
-## Was es kann
+## What it can do
 
-| Reiter | Eingabe | Beispiele aus dem Katalog |
+| Area | Input | Examples from the catalog |
 |---|---|---|
-| **Lokales Netz** | Interface-Mehrfachauswahl (inkl. USB `enx…`, live) + Zieladressen | nmap (Discovery/Ports/Dienste/Vuln), arp-scan, masscan, enum4linux-ng, snmp, ike-scan, testssl |
-| **Webseite** | URL(s) | nuclei, nikto, ZAP-Baseline, whatweb, httpx, gobuster/ffuf/feroxbuster, wpscan, testssl/sslyze, dalfox, (sqlmap\*) |
-| **Firmware** | Datei | binwalk (+Extraktion/Entropie), unblob, checksec, cve-bin-tool, trufflehog, strings, Dateisystem-Audit, **EMBA** (eigenes Image) |
+| **Local network** | interface multi-select (incl. USB `enx…`, live) + target addresses | nmap (discovery/ports/services/vuln), arp-scan, masscan, enum4linux-ng, snmp, ike-scan, testssl |
+| **Website** | URL(s) | nuclei, nikto, ZAP baseline, whatweb, httpx, gobuster/ffuf/feroxbuster, wpscan, testssl/sslyze, dalfox, (sqlmap\*) |
+| **Firmware** | file | binwalk (+extraction/entropy), unblob, checksec, cve-bin-tool, trufflehog, strings, file-system audit, **EMBA** (own image) |
 
-`*` intrusive Werkzeuge sind **standardmäßig aus** und erfordern eine ausdrückliche
-Bestätigung im Autorisierungs-Dialog.
+`*` intrusive tools are **off by default** and require explicit confirmation in the
+authorization dialog.
 
-## Architektur
+## Architecture
 
 ```
- PySide6-GUI (secsuite/ui)
-   ├─ ModelBar     → ki_backend (LLM-Endpoint, optional Router)  +  artex_backend (Profil/Start/Stop)
-   ├─ ScanPanel ×3 → tool_registry (deklarativer Katalog)
-   │                   └─ runner (QThread)  → docker_backend → Toolbox-Container
-   └─ Ergebnis/Log → ai_analysis → OpenAI-kompatibles Endpoint (lokal)
+ PySide6 GUI (secsuite/ui)
+   ├─ Sidebar      → areas, ARTEX/strix/toolbox/updates, engine card (start/stop, memory)
+   ├─ ModelBar     → header: AI model, fallback, LLM parameters
+   ├─ ScanPanel ×3 → tool_registry (declarative catalog)
+   │                   └─ runner (QThread) → docker_backend → toolbox container
+   └─ Results/log  → ai_analysis → OpenAI-compatible endpoint (local)
 ```
 
-- **Alles bleibt lokal.** Die KI-Auswertung geht an das in der Config eingetragene
-  Endpoint (Referenz: ein lokaler Server auf `127.0.0.1`).
-- **Netz-Scans** laufen im Toolbox-Container mit `--network host` und
-  `NET_RAW/NET_ADMIN`, damit die echten Interfaces (auch USB-Adapter) sichtbar sind.
-- **Web/Firmware** laufen im Standard-Bridge-Netz (Internet für Templates/CVE-DB).
+- **Everything stays local.** The AI analysis goes to the endpoint named in the config
+  (reference: a local server on `127.0.0.1`).
+- **Network scans** run in the toolbox container with `--network host` and
+  `NET_RAW/NET_ADMIN`, so the real interfaces (USB adapters included) are visible.
+- **Web/firmware** run in the default bridge network (internet for templates/CVE DB).
 
-## Voraussetzungen
+## Prerequisites
 
-- **Docker** (für Toolbox und Sidecar-Images),
-- **Python 3.11+** (die Config nutzt `tomllib`),
+- **Docker** (for the toolbox and sidecar images),
+- **Python 3.11+** (the config uses `tomllib`),
 - **git**,
-- ein **OpenAI-kompatibles LLM-Endpoint** für die KI-Auswertung — siehe
-  [MODELS.md](MODELS.md). Ohne Endpoint laufen alle Scans; nur „Mit KI auswerten"
-  bleibt dann leer.
+- an **OpenAI-compatible LLM endpoint** for the AI analysis — see [MODELS.md](MODELS.md).
+  Without an endpoint all scans still run; only “Analyze with AI” stays empty.
 
-## Schnellstart
-
-```sh
-git clone <dieses-repo> SecSuite && cd SecSuite
-./bootstrap.sh                 # Python-venv, Config, EMBA (gepinnt), Toolbox-Image, Sidecars
-# Danach config.toml anpassen (LLM-Endpoint, Pfade, Branding), dann:
-./run.sh                       # oder: .venv/bin/python -m secsuite
-```
-
-`bootstrap.sh` kennt Flags für einen gestuften Aufbau:
+## Quick start
 
 ```sh
-./bootstrap.sh --with-feeds    # zusätzlich EMBAs CVE-/EPSS-Feeds (mehrere GB)
-./bootstrap.sh --no-toolbox    # Toolbox-Image NICHT bauen (spart Zeit/Platz)
-./bootstrap.sh --no-sidecars   # ZAP/EMBA-Images NICHT ziehen
-./bootstrap.sh --no-emba       # EMBA auslassen
+git clone <this-repo> SecSuite && cd SecSuite
+./install.sh                   # guided installer with a menu (asks for everything it needs)
+./run.sh                       # or: .venv/bin/python -m secsuite
 ```
 
-## Konfiguration
+`install.sh` is the recommended path for a person: it checks the prerequisites, asks
+for the data it needs, **writes** `config.toml` from your answers, creates the Python
+environment and builds the frameworks. It is re-runnable — a second run detects what is
+already there. For an unattended install (CI, scripts) use `bootstrap.sh` instead (see
+below), which uses fixed defaults and asks nothing.
 
-Alle maschinen- und personenspezifischen Angaben stehen in **`config.toml`** (lokal,
-nicht eingecheckt). Vorlage und Doku: [`config.example.toml`](config.example.toml).
-`bootstrap.sh` legt beim ersten Lauf eine `config.toml` aus der Vorlage an.
+## Guided installer (`install.sh`)
+
+Run without arguments for the menu; the language follows your locale and can be forced:
+
+```sh
+./install.sh            # menu (language auto; --de / --en forces it)
+./install.sh --all      # full guided install without the menu
+./install.sh --help
+```
+
+The menu offers each step on its own, so you can repeat or repair a single part:
+
+1. **Full guided install** — prerequisites → configuration → `.venv` → EMBA → toolbox → sidecars
+2. **Configuration only** (`config.toml`)
+3. **Python environment** (`.venv` + dependencies)
+4. **EMBA** (clone at the pinned commit + overlay)
+5. **EMBA + CVE/EPSS feeds** (several GB)
+6. **Toolbox image**
+7. **Sidecar images** (ZAP, EMBA)
+8. **ARTEX** (optional)
+9. **Show status**
+
+The **configuration wizard** asks for your branding (name, organization, optional
+logo), the LLM endpoint (host, port, model key/label and the profile name your endpoint
+expects), an optional second engine *gufo* (port + model), the paths to external
+services (`ki_dir`, `gufo_dir`, `strix_dir`, `artex_dir` — empty = off), the protected
+network interfaces and the UI scale. It writes `config.toml`, backs up an existing one
+to `config.toml.bak`, and validates that the result is valid TOML.
+
+### Unattended install (`bootstrap.sh`)
+
+```sh
+./bootstrap.sh                 # Python venv, config from the template, EMBA (pinned), toolbox, sidecars
+./bootstrap.sh --with-feeds    # additionally EMBA's CVE/EPSS feeds (several GB)
+./bootstrap.sh --no-toolbox    # do NOT build the toolbox image
+./bootstrap.sh --no-sidecars   # do NOT pull ZAP/EMBA images
+./bootstrap.sh --no-emba       # skip EMBA
+```
+
+`bootstrap.sh` copies `config.toml` from [`config.example.toml`](config.example.toml)
+on the first run; adjust it afterwards.
+
+## Configuration
+
+All machine- and person-specific data lives in **`config.toml`** (local, not checked
+in). Template and documentation: [`config.example.toml`](config.example.toml).
 
 ```toml
 [branding]
-app_name = "SecSuite"      # Fenstertitel / Anzeigename
+app_name = "SecSuite"      # window title / display name
 org      = "SecSuite"
-logo     = ""              # optionaler Pfad zu einem Logo (z. B. branding/logo.png)
+logo     = ""              # optional path to a logo (e.g. branding/logo.png)
 
 [paths]
-ki_dir    = ""             # optional: Verzeichnis mit einem Router-Skript "ki"
-artex_dir = ""             # optional: ARTEX-Projektverzeichnis
+ki_dir    = ""             # optional: directory with a router script "ki"
+gufo_dir  = ""             # optional: directory of a second LLM starter "gufo"
+strix_dir = ""             # optional: clone of usestrix/strix (with wrapper strix-ki)
+artex_dir = ""             # optional: ARTEX project directory
 
 [llm]
 host = "127.0.0.1"
 port = 8090
-# ... Modelle: siehe config.example.toml und MODELS.md
+# ... models: see config.example.toml and MODELS.md
 
 [network]
-protected_interfaces = []  # z. B. ["eno1"] — werden nie zum Scannen umkonfiguriert
+protected_interfaces = []  # e.g. ["eno1"] — never reconfigured for scanning
 ```
+
+### Interface size
+
+`[ui] scale` scales the whole GUI, e.g. `1.5` on a 4K monitor the desktop does not scale
+itself. `0` uses the system setting. In the GUI you can switch the size at the bottom of
+the sidebar; that choice takes precedence over the config.
 
 ### Branding
 
-Das öffentliche Repo ist neutral („SecSuite"). Für eine eigene Version trägst du in
-`[branding]` deinen Namen, deine Organisation und optional ein **Logo** ein; die GUI
-zeigt den Titel und (falls vorhanden) das Logo. `config.toml` und der Ordner
-`branding/` sind gitignored — dein Branding bleibt lokal.
+The public repo is neutral (“SecSuite”). For your own build, put your name, organization
+and optionally a **logo** in `[branding]`; the GUI shows the title and (if present) the
+logo. `config.toml` and the `branding/` folder are gitignored — your branding stays
+local.
 
-### Modelle
+### Models
 
-Welches KI-Modell SecSuite nutzt, legst du in `[llm]` fest. Die Suite spricht jedes
-OpenAI-kompatible Endpoint an (llama.cpp, Ollama, vLLM, LM Studio, …). Empfehlungen,
-Referenz-Hardware und Download-Links der getesteten Modelle: **[MODELS.md](MODELS.md)**.
+Which AI model SecSuite uses is set in `[llm]`. The suite talks to any OpenAI-compatible
+endpoint (llama.cpp, Ollama, vLLM, LM Studio, …). Recommendations, reference hardware
+and download links for the tested models: **[MODELS.md](MODELS.md)**.
 
-## Toolbox & Sidecars
+## Toolbox & sidecars
 
-Die **Kali-Toolbox** wird aus [`toolbox/Dockerfile`](toolbox/Dockerfile) gebaut
-(`toolbox/build.sh`, von `bootstrap.sh` aufgerufen). Jeder Lauf baut unter einem
-**datierten Tag**; `:latest` wird erst nach bestandenem Smoke-Test umgehängt — der
-Rückschritt ist ein `docker tag`. Dasselbe geht in der GUI unter **„Toolbox …"**
-(Status, Tools prüfen, Bauen/Update/Refresh, auf einen früheren Stand zurücksetzen).
+The **Kali toolbox** is built from [`toolbox/Dockerfile`](toolbox/Dockerfile)
+(`toolbox/build.sh`, called by the installer). Every build is created under a **dated
+tag**; `:latest` is moved only after a passed smoke test — the rollback is a
+`docker tag`. The same is available in the GUI under **“Toolbox”** (status, check tools,
+build/update/refresh, roll back to an earlier state).
 
-Zwei Werkzeuge laufen bewusst in **eigenen Images**:
+Two tools deliberately run in **their own images**:
 
-- **OWASP ZAP** (`ghcr.io/zaproxy/zaproxy:stable`) — Web-DAST (Spider + Passiv-Regeln),
-  Bericht als JSON+HTML.
-- **EMBA** (`embeddedanalyzer/emba`) — Firmware-Gesamtanalyse. Das Image trägt nur die
-  Toolchain; der EMBA-Code kommt aus einem **geklonten Repo** (`toolbox/emba-src`),
-  an einem **festen Commit** und mit SecSuite-Overlay versehen (siehe unten).
+- **OWASP ZAP** (`ghcr.io/zaproxy/zaproxy:stable`) — web DAST (spider + passive rules),
+  report as JSON+HTML.
+- **EMBA** (`embeddedanalyzer/emba`) — whole-firmware analysis. The image carries only
+  the toolchain; the EMBA code comes from a **cloned repo** (`toolbox/emba-src`), at a
+  **fixed commit** and with a SecSuite overlay (see below).
 
-### EMBA-Overlay (wichtig)
+### EMBA overlay (important)
 
-EMBA wird am gepinnten Commit geklont und bekommt ein kleines Overlay aus dem Repo:
+EMBA is cloned at the pinned commit and gets a small overlay from the repo:
 
-- zwei Scan-Profile (`secsuite-static.emba`, `secsuite-static-crack.emba`) — statische
-  Analyse **ohne** die hänganfällige Usermode-Emulation;
-- ein Patch für das John-the-Ripper-Modul (S109), der dessen Laufzeit per
-  `JTR_TIMEOUT` begrenzbar macht (GUI-Option „John-Zeitbudget").
+- two scan profiles (`secsuite-static.emba`, `secsuite-static-crack.emba`) — static
+  analysis **without** the hang-prone user-mode emulation;
+- a patch for the John-the-Ripper module (S109) that makes its runtime bounded via
+  `JTR_TIMEOUT` (GUI option “John time budget”).
 
-Diese liegen unter [`toolbox/emba-overlay/`](toolbox/emba-overlay/) und werden von
-`setup/emba.sh` nach dem Klonen angewendet (der Klon selbst ist gitignored).
+These live under [`toolbox/emba-overlay/`](toolbox/emba-overlay/) and are applied by
+`setup/emba.sh` after cloning (the clone itself is gitignored).
 
 ```sh
-setup/emba.sh                 # klonen + pinnen + Overlay + Patch
-setup/emba.sh --with-feeds    # zusätzlich CVE-/EPSS-Feeds (NVD + EPSS, mehrere GB)
+setup/emba.sh                 # clone + pin + overlay + patch
+setup/emba.sh --with-feeds    # additionally CVE/EPSS feeds (NVD + EPSS, several GB)
 ```
 
-Fehlen die Feeds, läuft die statische Analyse vollständig, nur ohne CVE-Abgleich.
-Logs eines **abgebrochenen** EMBA-Laufs sind kurz root-owned; die Suite gibt die
-Rechte nach jedem Lauf automatisch zurück (`emba_backend.restore_ownership`).
+Without the feeds the static analysis runs in full, only without the CVE match. Logs of
+an **aborted** EMBA run are briefly root-owned; the suite returns the permissions after
+each run automatically (`emba_backend.restore_ownership`).
+
+## Updates & keeping frameworks current
+
+SecSuite can check every bundled framework against its latest state and rebuild it on
+request — from the GUI or the command line. **Checking** is always available; **applying**
+an update is always a deliberate click.
+
+In the GUI, **“Updates”** in the sidebar opens a dialog that lists each component with
+its installed vs. available version and a state (current / behind / unknown / missing),
+an **Apply** button per component, and an **Automatic check** switch. Automatic check is
+**notify-only**: it looks for new states in the background, rarely, and only reports a
+count — it never applies anything by itself.
+
+On the command line:
+
+```sh
+setup/update.sh                 # menu (check + apply selectively)
+setup/update.sh check           # status of all components (with a network query)
+setup/update.sh check --local   # status, local only (no network)
+setup/update.sh apply <key>     # update/rebuild one component
+#   keys: secsuite emba toolbox zap emba-image pydeps artex
+```
+
+`ki`, `gufo` and `strix` are shown for information only: they are managed outside, in
+the local-AI project, and are deliberately **not** updated here.
+
+## In-app help
+
+Every non-obvious option has a small **circled question mark (ⓘ)** next to it. Clicking
+it opens a short explanation in the currently set language; the **“more …”** link inside
+opens the full handbook and jumps to the matching section. The handbook lives under
+[`docs/HELP.en.md`](docs/HELP.en.md) and [`docs/HELP.de.md`](docs/HELP.de.md) and is
+rendered inside the app, so it follows the language switch.
 
 ## ARTEX (optional)
 
-[ARTEX](https://github.com/BaaRai/ARTEX) ist ein eigenständiges Projekt für
-LLM-gesteuerte Pentest-Agenten (AGPL-3.0). SecSuite kann es als Bridge starten/stoppen
-und das aktive LLM-Profil umschalten — braucht es aber nicht. Bereitstellen:
+[ARTEX](https://github.com/BaaRai/ARTEX) is a standalone project for LLM-driven pentest
+agents (AGPL-3.0). SecSuite can start/stop it as a bridge and switch the active LLM
+profile — but does not require it. Provision it:
 
 ```sh
-setup/artex.sh [ZIELVERZEICHNIS]   # klont ARTEX, nennt die nötigen config.toml-Einträge
+setup/artex.sh [TARGET_DIRECTORY]   # clones ARTEX, names the config.toml entries needed
 ```
 
-Danach `paths.artex_dir` in der Config setzen. Ohne ARTEX bleiben nur die
-ARTEX-Knöpfe inaktiv.
+Then set `paths.artex_dir` in the config. Without ARTEX only the ARTEX buttons stay
+inactive.
 
-## Bedienung
+## Operation
 
-1. **Modell** oben wählen. „mit unzensiert wiederholen" schaltet schnell auf das
-   Fallback-Modell, falls das Regelmodell eine Aufgabe verweigert (ein automatischer
-   Fallback bei Verweigerung ist technisch nicht möglich).
-2. **ARTEX** bei Bedarf starten/öffnen.
-3. Reiter wählen, Ziele/Interfaces/Datei angeben, Prüfungen anhaken („Empfohlene"
-   setzt einen sinnvollen Standard), **Starten**.
-4. Autorisierung bestätigen → Live-Log im Reiter **Ergebnisse/Log** →
-   **Mit KI auswerten** fasst die Ausgabe strukturiert zusammen.
+1. Start the **engine** at the lower left and pick the **model** at the top. “Fallback”
+   switches quickly to the fallback model in case the main model refuses a task (an
+   automatic fallback on refusal is technically not possible).
+2. Start/open **ARTEX** or **strix** from the sidebar if needed.
+3. Pick an area, enter targets/interfaces/file, switch on the checks (“Recommended” sets
+   a sensible default), **Start selected**. Confirm target addresses with Enter; several
+   can be pasted at once.
+4. Confirm authorization → live log under **Results** → **Analyze with AI** summarizes
+   the output in a structured way.
 
-Ergebnisse landen unter `~/SecSuite-Ergebnisse/<Zeitstempel>-<typ>/`.
+Results land under `~/SecSuite-Ergebnisse/<timestamp>-<type>/`.
 
-## Sicherheit & gute Praxis
+## Security & good practice
 
-- **Geschützte Interfaces** (`[network].protected_interfaces`) werden nur gelesen und
-  nie zum Scannen umkonfiguriert; sie sind in der Liste als *geschützt* markiert.
-- **Autorisierungs-Gate** vor jedem Lauf; intrusive Tools aus, bis bewusst gewählt.
-- Nur eigene oder schriftlich freigegebene Ziele prüfen.
-- Beachte Rate-Limits/Sperren der Zielseite und deines Providers (passive Läufe,
-  Request-Budgets).
+- **Protected interfaces** (`[network].protected_interfaces`) are only read and never
+  reconfigured for scanning; they are marked as *protected* in the list.
+- **Authorization gate** before every run; intrusive tools off until deliberately chosen.
+- Only test your own targets or targets released to you in writing.
+- Respect rate limits / bans of the target site and your provider (passive runs, request
+  budgets).
 
-## Projektstruktur
+## Project structure
 
 ```
 secsuite/
-  __main__.py  config.py  deps.py  settings.py  theme.py  i18n.py  models.py  tool_registry.py
-  backend/  net_interfaces.py  docker_backend.py  ki_backend.py  artex_backend.py
-            authz.py  ai_analysis.py  cmdbuild.py  runner.py  parsers.py  emba_backend.py
-  ui/       model_bar.py  scan_panel.py  toolbox_dialog.py  main_window.py
+  __main__.py  __init__.py  config.py  deps.py  settings.py  theme.py  i18n.py
+  models.py  tool_registry.py
+  backend/  net_interfaces.py  docker_backend.py  ki_backend.py  gufo_backend.py
+            artex_backend.py  strix_backend.py  system_info.py  authz.py
+            ai_analysis.py  cmdbuild.py  runner.py  parsers.py  emba_backend.py  updates.py
+  ui/       main_window.py  sidebar.py  model_bar.py  scan_panel.py  dialogs.py
+            toolbox_dialog.py  updates_dialog.py  help_view.py  widgets.py  safety.py
 scripts/    artex_ctl.sh  nginx-ki-proxy.conf
-setup/      emba.sh  pull-sidecars.sh  artex.sh
-toolbox/    Dockerfile  build.sh  emba-overlay/ (Profile + Patch)  emba-src/ (Klon, nicht eingecheckt)
-bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  LICENSE
+setup/      emba.sh  pull-sidecars.sh  artex.sh  update.sh
+toolbox/    Dockerfile  build.sh  emba-overlay/ (profiles + patch)  emba-src/ (clone, not checked in)
+docs/       HELP.en.md  HELP.de.md   (in-app handbook)
+install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  LICENSE
 ```
 
-## Lizenz
+## License
 
-MIT — siehe [LICENSE](LICENSE). EMBA, ARTEX und die Docker-Images stehen unter ihren
-eigenen Lizenzen (EMBA: GPLv3, ARTEX: AGPL-3.0); sie werden hier nur eingebunden bzw.
-zur Laufzeit geklont/gezogen, nicht mitgeliefert.
+MIT — see [LICENSE](LICENSE). EMBA, ARTEX and the Docker images are under their own
+licenses (EMBA: GPLv3, ARTEX: AGPL-3.0); they are only integrated here or cloned/pulled
+at runtime, not shipped.

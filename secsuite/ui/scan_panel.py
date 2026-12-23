@@ -1,6 +1,6 @@
 """Ein Konfigurations-Panel je Aufgabentyp (Netz / Web / Firmware).
 
-Oben die Ziel-/Interface-/Datei-Eingabe, darunter die gruppierte Tool-Auswahl mit
+Links Ziele, Interfaces oder Datei, rechts die gruppierte Tool-Auswahl mit
 Optionen, unten die Aktionsknöpfe. `collect_items()` liefert die geplanten Läufe.
 """
 from __future__ import annotations
@@ -9,17 +9,173 @@ import os
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea,
+    QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
 from .. import tool_registry
 from ..backend.net_interfaces import enumerate_interfaces
-from ..i18n import tr
+from ..i18n import pick, tr
 from ..models import (
-    NEED_FIRMWARE, NEED_HOST, NEED_URL, Category, INTENSITY_LABEL, ScanItem,
+    INTENSITY_LABEL, NEED_HOST, NEED_URL, Category, ScanItem,
 )
+from .safety import guard
+from .widgets import (
+    Card, Combo, Dot, ElideLabel, FlowLayout, HelpButton, IconButton, Switch,
+    TargetInput, ThemedButton, label, separator,
+)
+
+_TILE_H, _TILE_GAP = 58, 8
+
+# Welcher Handbuch-Abschnitt (docs/HELP.<lang>.md) zum Bereich gehört — Ziel des
+# „mehr…"-Links im Hilfe-Popover eines Werkzeugs.
+_AREA_DOC = {
+    Category.NET: ("Lokales Netz", "Local network"),
+    Category.WEB: ("Webseite", "Website"),
+    Category.FIRMWARE: ("Firmware", "Firmware"),
+}
+
+
+class IfaceTile(QPushButton):
+    """Ein Interface als anklickbare Kachel (Mehrfachauswahl)."""
+
+    def __init__(self, iface, parent=None) -> None:
+        super().__init__(parent)
+        self.iface_name = iface.name
+        self.setProperty("tile", True)
+        self.setCheckable(True)
+        self.setFixedHeight(_TILE_H)
+        self.setAccessibleName(iface.name)
+        v4 = [a for a in iface.addrs if ":" not in a]
+        addr = (v4 or iface.addrs or [tr("iface.noaddr" if iface.is_up else "iface.down")])[0]
+        kind = tr("iface.home") if iface.protected else tr(f"iface.kind.{iface.kind}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 8, 14, 8)
+        lay.setSpacing(3)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        dot, name = Dot("safe" if iface.is_up else "faint"), ElideLabel(iface.name, "strong")
+        row.addWidget(dot)
+        row.addWidget(name, 1)
+        sub = ElideLabel(f"{kind} · {addr}", "dim")
+        lay.addLayout(row)
+        lay.addWidget(sub)
+        for w in (dot, name, sub):      # Klicks gehören der Kachel
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+        tip = [f"{iface.name} ({iface.state})", *iface.addrs]
+        note = pick(iface.note_de, iface.note_en)
+        self.setToolTip("\n".join(tip + ([note] if note else [])))
+
+
+class _Option(QWidget):
+    """Hülle einer Option. Schluckt Klicks, damit sie nicht die Prüfung umschalten."""
+
+    def mousePressEvent(self, event) -> None:
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        event.accept()
+
+
+class ToolRow(QWidget):
+    """Eine Prüfung: Schalter, Name, Beschreibung, Optionen, Intensität."""
+
+    def __init__(self, tool, parent=None) -> None:
+        super().__init__(parent)
+        self.switch = Switch(tool.name)
+        self.switch.setChecked(tool.default_enabled)
+        self.getters: dict = {}
+        desc = pick(tool.desc_de, tool.desc_en)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 8, 0, 8)
+        outer.setSpacing(8)
+        h = QHBoxLayout()
+        h.setSpacing(16)
+        h.addWidget(self.switch)
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        texts.addWidget(ElideLabel(tool.name))
+        if desc:
+            texts.addWidget(ElideLabel(desc, "small"))
+        h.addLayout(texts, 1)
+        outer.addLayout(h)
+
+        opts = [self._option(o) for o in tool.options]
+        # Eine kurze Option passt neben den Namen. Sonst eigene Zeile, damit die
+        # Beschreibung lesbar bleibt.
+        if opts and (len(opts) > 1 or len(pick(tool.options[0].label_de,
+                                               tool.options[0].label_en)) > 18):
+            box = QWidget()
+            flow = FlowLayout(12)
+            box.setLayout(flow)
+            for w in opts:
+                flow.addWidget(w)
+            wrap = QHBoxLayout()
+            wrap.setContentsMargins(54, 0, 0, 0)
+            wrap.addWidget(box, 1)
+            outer.addLayout(wrap)
+        else:
+            for w in opts:
+                h.addWidget(w)
+
+        # Tool-Hilfe („?"): ausführlicher Text, sonst die Kurzbeschreibung; der
+        # „mehr…"-Link springt in den Handbuch-Abschnitt des Bereichs.
+        tool_help = pick(tool.help_de, tool.help_en) or desc
+        h.addWidget(HelpButton((tool.name, tool_help, pick(*_AREA_DOC[tool.category]))))
+
+        pill = QLabel(pick(*INTENSITY_LABEL[tool.intensity]))
+        pill.setProperty("level", tool.intensity.value)
+        pill.setAlignment(Qt.AlignCenter)
+        pill.setFixedSize(84, 24)
+        h.addWidget(pill)
+        tip = desc or tool.name
+        if tool.doc_url:
+            tip += f"\n{tool.doc_url}"
+        self.setToolTip(tip)
+
+    def _option(self, opt) -> QWidget:
+        w = _Option()
+        w.setMinimumHeight(30)
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        text = pick(opt.label_de, opt.label_en)
+        h.addWidget(label(text, "small"))
+        if opt.kind == "flag":
+            field = Switch(text)
+            field.setChecked(bool(opt.default))
+            getter = field.isChecked
+        elif opt.kind == "choice":
+            field = Combo(small=True)
+            for value, lab in opt.choices:
+                field.addItem(lab, value)
+            idx = field.findData(opt.default)
+            if idx >= 0:
+                field.setCurrentIndex(idx)
+            getter = field.currentData
+        else:                                   # text | int
+            value = str(opt.default)
+            field = QLineEdit(value)
+            field.setProperty("small", True)
+            field.setFixedWidth(84 if len(value) <= 8 else 190)
+            field.setCursorPosition(0)
+            getter = field.text
+        field.setAccessibleName(text)
+        help_text = pick(opt.help_de, opt.help_en)
+        if help_text:
+            w.setToolTip(help_text)
+        h.addWidget(field)
+        if help_text:
+            h.addWidget(HelpButton((text, help_text, "")))
+        self.getters[opt.key] = getter
+        return w
+
+    def mouseReleaseEvent(self, event) -> None:
+        # Klick auf Name oder Beschreibung schaltet mit um.
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.switch.toggle()
+        super().mouseReleaseEvent(event)
 
 
 class ScanPanel(QWidget):
@@ -30,200 +186,211 @@ class ScanPanel(QWidget):
     def __init__(self, category: Category, parent=None) -> None:
         super().__init__(parent)
         self.category = category
-        self._tool_checks: dict[str, QCheckBox] = {}
+        self._tool_checks: dict[str, Switch] = {}
         self._opt_getters: dict[str, dict] = {}   # tool_id -> {opt_key: callable}
-        self._iface_list: QListWidget | None = None
-        self._show_all: QCheckBox | None = None
-        self._targets_edit: QPlainTextEdit | None = None
+        self._tiles: list[IfaceTile] = []
+        self._tiles_box: QVBoxLayout | None = None
+        self._show_all: Switch | None = None
+        self._target_input: TargetInput | None = None
         self._fw_edit: QLineEdit | None = None
+        self._themed: list = []                   # Bausteine mit Symbolen
 
         root = QVBoxLayout(self)
-        root.addWidget(self._build_config())
-        root.addWidget(self._build_tools(), 1)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(16)
+        cols = QHBoxLayout()
+        cols.setSpacing(16)
+        left = self._build_config()
+        left.setFixedWidth(318)
+        cols.addWidget(left)
+        cols.addWidget(self._build_tools(), 1)
+        root.addLayout(cols, 1)
         root.addLayout(self._build_actions())
+        self._update_count()
 
-    # -------------------------------------------------- Konfiguration (oben) ----
+    # -------------------------------------------------- Konfiguration (links) ----
     def _build_config(self) -> QWidget:
-        box = QGroupBox()
+        box = QWidget()
         lay = QVBoxLayout(box)
-
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(16)
         if self.category == Category.NET:
-            head = QHBoxLayout()
-            head.addWidget(QLabel(tr("net.iface")))
-            head.addStretch(1)
-            self._show_all = QCheckBox(tr("net.iface.showall"))
-            self._show_all.toggled.connect(self.refresh_interfaces)
-            head.addWidget(self._show_all)
-            btn_ref = QPushButton(tr("net.iface.refresh"))
-            btn_ref.clicked.connect(self.refresh_interfaces)
-            head.addWidget(btn_ref)
-            lay.addLayout(head)
+            lay.addWidget(self._build_ifaces())
+        if self.category == Category.FIRMWARE:
+            lay.addWidget(self._build_firmware())
+            lay.addStretch(1)
+            return box
 
-            self._iface_list = QListWidget()
-            self._iface_list.setMaximumHeight(130)
-            lay.addWidget(self._iface_list)
-            self.refresh_interfaces()
+        net = self.category == Category.NET
+        card = Card(tr("net.targets.title" if net else "web.targets.title"))
+        self._target_input = TargetInput(tr("net.targets.add" if net else "web.targets.add"))
+        self._themed.append(self._target_input)
+        scroll = self._scroll(self._target_input)
+        card.body.addWidget(scroll, 1)
+        lay.addWidget(card, 1)
 
-            lay.addWidget(QLabel(tr("net.targets")))
-            self._targets_edit = QPlainTextEdit()
-            self._targets_edit.setPlaceholderText("192.168.178.0/24\n10.0.0.5")
-            self._targets_edit.setMaximumHeight(90)
-            lay.addWidget(self._targets_edit)
-
-        elif self.category == Category.WEB:
-            lay.addWidget(QLabel(tr("web.target")))
-            self._targets_edit = QPlainTextEdit()
-            self._targets_edit.setPlaceholderText("https://example.com\nhttps://example.com:8443")
-            self._targets_edit.setMaximumHeight(90)
-            lay.addWidget(self._targets_edit)
-
-        else:  # FIRMWARE
-            row = QHBoxLayout()
-            row.addWidget(QLabel(tr("fw.file")))
-            self._fw_edit = QLineEdit()
-            row.addWidget(self._fw_edit, 1)
-            btn = QPushButton(tr("fw.file.pick"))
-            btn.clicked.connect(self._pick_firmware)
-            row.addWidget(btn)
-            lay.addLayout(row)
-
+        if self.category == Category.WEB:
+            artex = Card(tr("web.artex"))
+            text = label(tr("web.artex.tip"), "dim")
+            text.setWordWrap(True)
+            self.btn_artex = ThemedButton(tr("web.artex.btn"), "panel")
+            self.btn_artex.clicked.connect(self.artexRunRequested)
+            self._themed.append(self.btn_artex)
+            artex.body.addWidget(text)
+            artex.body.addWidget(self.btn_artex)
+            lay.addWidget(artex)
         return box
 
+    @staticmethod
+    def _scroll(inner: QWidget) -> QScrollArea:
+        """Bereich mit eigener Bildlaufleiste, Inhalt oben ausgerichtet."""
+        holder = QWidget()
+        v = QVBoxLayout(holder)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(inner)
+        v.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(holder)
+        return scroll
+
+    def _build_ifaces(self) -> Card:
+        card = Card(tr("net.iface.title"))
+        btn = IconButton("refresh", tr("net.iface.refresh"))
+        btn.clicked.connect(self.refresh_interfaces)
+        self._themed.append(btn)
+        card.head.addWidget(btn)
+        inner = QWidget()
+        self._tiles_box = QVBoxLayout(inner)
+        self._tiles_box.setContentsMargins(0, 0, 0, 0)
+        self._tiles_box.setSpacing(_TILE_GAP)
+        self._tiles_scroll = self._scroll(inner)
+        card.body.addWidget(self._tiles_scroll)
+        row = QHBoxLayout()
+        self._show_all = Switch(tr("net.iface.showall"))
+        self._show_all.toggled.connect(self.refresh_interfaces)
+        row.addWidget(self._show_all)
+        row.addWidget(label(tr("net.iface.showall"), "dim"), 1)
+        card.body.addLayout(row)
+        self.refresh_interfaces()
+        return card
+
+    def _build_firmware(self) -> Card:
+        card = Card(tr("fw.title"))
+        self._fw_edit = QLineEdit()
+        self._fw_edit.setPlaceholderText(tr("fw.hint"))
+        self._fw_edit.textChanged.connect(self._fw_edit.setToolTip)
+        btn = ThemedButton(tr("fw.file.pick"), "file")
+        btn.clicked.connect(self._pick_firmware)
+        self._themed.append(btn)
+        card.body.addWidget(self._fw_edit)
+        card.body.addWidget(btn)
+        return card
+
+    @guard
     def refresh_interfaces(self) -> None:
-        if self._iface_list is None:
+        if self._tiles_box is None:
             return
-        checked = {self._iface_list.item(i).data(Qt.UserRole)
-                   for i in range(self._iface_list.count())
-                   if self._iface_list.item(i).checkState() == Qt.Checked}
-        self._iface_list.clear()
+        checked = set(self._ifaces())
+        for t in self._tiles:
+            self._tiles_box.removeWidget(t)
+            t.hide()
+            t.deleteLater()
+        self._tiles = []
         show_all = bool(self._show_all and self._show_all.isChecked())
         for iface in enumerate_interfaces(show_all=show_all):
-            addr = ", ".join(iface.addrs) or "—"
-            note = f"  · {iface.note_de}" if iface.note_de else ""
-            text = f"{iface.name}  [{iface.kind}/{iface.state}]  {addr}{note}"
-            item = QListWidgetItem(text)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setData(Qt.UserRole, iface.name)
-            item.setCheckState(Qt.Checked if iface.name in checked else Qt.Unchecked)
-            if iface.protected:
-                item.setToolTip(tr("iface.protected"))
-            self._iface_list.addItem(item)
+            tile = IfaceTile(iface)
+            tile.setChecked(iface.name in checked)
+            self._tiles.append(tile)
+            self._tiles_box.addWidget(tile)
+        n = max(1, len(self._tiles))
+        self._tiles_scroll.setFixedHeight(min(n, 4) * (_TILE_H + _TILE_GAP) - _TILE_GAP)
 
+    @guard
     def _pick_firmware(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("fw.file.pick"))
         if path and self._fw_edit is not None:
             self._fw_edit.setText(path)
 
-    # ---------------------------------------------------- Tool-Auswahl (Mitte) ----
+    # --------------------------------------------------- Tool-Auswahl (rechts) ----
     def _build_tools(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
         inner = QWidget()
         vbox = QVBoxLayout(inner)
-        vbox.addWidget(QLabel(tr("scan.select")))
-
+        vbox.setContentsMargins(0, 0, 6, 0)
+        vbox.setSpacing(16)
         for group in tool_registry.groups_for(self.category):
-            gb = QGroupBox(group)
-            gl = QVBoxLayout(gb)
+            card = Card(group)
+            card.body.setSpacing(0)
+            first = True
             for tool in tool_registry.tools_for(self.category):
                 if tool.group != group:
                     continue
-                gl.addWidget(self._tool_row(tool))
-            vbox.addWidget(gb)
-        vbox.addStretch(1)
-        scroll.setWidget(inner)
-        return scroll
-
-    def _tool_row(self, tool) -> QWidget:
-        row = QWidget()
-        h = QHBoxLayout(row)
-        h.setContentsMargins(2, 1, 2, 1)
-        de, _ = INTENSITY_LABEL[tool.intensity]
-        chk = QCheckBox(f"{tool.name}   [{de}]")
-        chk.setChecked(tool.default_enabled)
-        tip = tool.desc_de or tool.name
-        if tool.doc_url:
-            tip += f"\n{tool.doc_url}"
-        chk.setToolTip(tip)
-        self._tool_checks[tool.id] = chk
-        h.addWidget(chk)
-
-        self._opt_getters[tool.id] = {}
-        for opt in tool.options:
-            w, getter = self._option_widget(opt)
-            self._opt_getters[tool.id][opt.key] = getter
-            h.addWidget(QLabel(opt.label_de + ":"))
-            h.addWidget(w)
-        h.addStretch(1)
-        return row
-
-    def _option_widget(self, opt):
-        if opt.kind == "flag":
-            w = QCheckBox()
-            w.setChecked(bool(opt.default))
-            return w, w.isChecked
-        if opt.kind == "choice":
-            w = QComboBox()
-            for value, label in opt.choices:
-                w.addItem(label, value)
-            idx = w.findData(opt.default)
-            if idx >= 0:
-                w.setCurrentIndex(idx)
-            return w, w.currentData
-        # text | int
-        w = QLineEdit(str(opt.default))
-        w.setMaximumWidth(160)
-        return w, w.text
+                if not first:
+                    card.body.addWidget(separator())
+                first = False
+                row = ToolRow(tool)
+                row.switch.toggled.connect(self._update_count)
+                self._tool_checks[tool.id] = row.switch
+                self._opt_getters[tool.id] = row.getters
+                card.body.addWidget(row)
+            vbox.addWidget(card)
+        return self._scroll(inner)
 
     # --------------------------------------------------------- Aktionen (unten) ----
     def _build_actions(self) -> QHBoxLayout:
         h = QHBoxLayout()
-        b_all = QPushButton(tr("scan.selectall"))
-        b_none = QPushButton(tr("scan.selectnone"))
-        b_rec = QPushButton(tr("scan.recommended"))
+        h.setSpacing(10)
+        self._count = label("", "dim")
+        h.addWidget(self._count)
+        h.addStretch(1)
+        b_rec = ThemedButton(tr("scan.recommended"))
+        b_all = ThemedButton(tr("scan.selectall"))
+        b_none = ThemedButton(tr("scan.selectnone"))
+        b_rec.clicked.connect(self._set_recommended)
         b_all.clicked.connect(lambda: self._set_all(True))
         b_none.clicked.connect(lambda: self._set_all(False))
-        b_rec.clicked.connect(self._set_recommended)
+        self.btn_analyze = ThemedButton(tr("scan.analyze"), "spark")
+        self.btn_run = ThemedButton(tr("scan.run"), "play", "primary")
+        self.btn_analyze.clicked.connect(self.analyzeRequested)
+        self.btn_run.clicked.connect(self.runRequested)
+        self._themed += [self.btn_analyze, self.btn_run]
         for b in (b_rec, b_all, b_none):
             h.addWidget(b)
-        h.addStretch(1)
-        if self.category == Category.WEB:
-            self.btn_artex = QPushButton(tr("web.artex"))
-            self.btn_artex.setToolTip(tr("web.artex.tip"))
-            self.btn_artex.clicked.connect(self.artexRunRequested)
-            h.addWidget(self.btn_artex)
-        self.btn_run = QPushButton(tr("scan.run"))
-        self.btn_analyze = QPushButton(tr("scan.analyze"))
-        self.btn_run.clicked.connect(self.runRequested)
-        self.btn_analyze.clicked.connect(self.analyzeRequested)
+        h.addSpacing(10)
         h.addWidget(self.btn_analyze)
         h.addWidget(self.btn_run)
         return h
 
+    @guard
+    def _update_count(self) -> None:
+        n = sum(c.isChecked() for c in self._tool_checks.values())
+        self._count.setText(tr("scan.count.one") if n == 1 else tr("scan.count").format(n=n))
+
+    @guard
     def _set_all(self, state: bool) -> None:
         for chk in self._tool_checks.values():
             chk.setChecked(state)
 
+    @guard
     def _set_recommended(self) -> None:
         for tool in tool_registry.tools_for(self.category):
             self._tool_checks[tool.id].setChecked(tool.default_enabled)
 
+    def restyle(self) -> None:
+        for w in self._themed:
+            w.restyle()
+
     # --------------------------------------------------------------- Auslesen ----
     def _targets(self) -> list[str]:
-        if self._targets_edit is None:
-            return []
-        return [ln.strip() for ln in self._targets_edit.toPlainText().splitlines() if ln.strip()]
+        return self._target_input.targets() if self._target_input is not None else []
 
     def targets(self) -> list[str]:
         """Öffentlich: die eingegebenen Ziele (für den ARTEX-Lauf)."""
         return self._targets()
 
     def _ifaces(self) -> list[str]:
-        if self._iface_list is None:
-            return []
-        return [self._iface_list.item(i).data(Qt.UserRole)
-                for i in range(self._iface_list.count())
-                if self._iface_list.item(i).checkState() == Qt.Checked]
+        return [t.iface_name for t in self._tiles if t.isChecked()]
 
     def firmware_path(self) -> str | None:
         if self._fw_edit is None:

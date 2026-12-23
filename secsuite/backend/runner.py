@@ -15,6 +15,7 @@ import select
 import shlex
 import subprocess
 import threading
+import time
 
 from PySide6.QtCore import QThread, Signal
 
@@ -110,6 +111,64 @@ class CallRunner(QThread):
             self.failed.emit(str(exc))
 
 
+class StreamRunner(QThread):
+    """Streamt einen Generator ``fn(*args)`` an die GUI.
+
+    Der Generator liefert ``(kind, text)``-Paare: ``"content"`` ist Antworttext
+    (Signal ``chunk``), alles andere gilt als Fortschritt/Denken (Signal
+    ``status`` mit einem gedrosselten Zähler, damit nicht pro Token ein Signal
+    fliegt). Für die streamende KI-Auswertung.
+    """
+    chunk = Signal(str)
+    status = Signal(str)
+    stat = Signal(dict)       # Live-Messwerte (llama.cpp timings + Wanduhr)
+    done = Signal()
+    failed = Signal(str)
+
+    def __init__(self, fn, *args, parent=None) -> None:
+        super().__init__(parent)
+        self._fn, self._args = fn, args
+
+    def run(self) -> None:
+        t0 = time.monotonic()
+        ttft = None
+        reason_chars = last_reason = 0
+        last_stat_emit = 0.0
+        last_tm: dict | None = None
+        try:
+            for kind, payload in self._fn(*self._args):
+                now = time.monotonic()
+                if kind == "content":
+                    if ttft is None:
+                        ttft = now - t0
+                    self.chunk.emit(payload)
+                elif kind == "stat":
+                    if ttft is None:
+                        ttft = now - t0
+                    last_tm = payload
+                    if now - last_stat_emit >= 0.4:       # drosseln
+                        last_stat_emit = now
+                        d = dict(payload)
+                        d["_elapsed"] = now - t0
+                        d["_ttft"] = ttft
+                        self.stat.emit(d)
+                else:   # reason: Denk-Fortschritt in die Statusleiste
+                    reason_chars += len(payload)
+                    if reason_chars - last_reason >= 200:
+                        last_reason = reason_chars
+                        self.status.emit(f"KI denkt … ({reason_chars} Zeichen)")
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        if last_tm is not None:          # finale, exakte Werte nachreichen
+            d = dict(last_tm)
+            d["_elapsed"] = time.monotonic() - t0
+            d["_ttft"] = ttft or 0.0
+            d["_final"] = True
+            self.stat.emit(d)
+        self.done.emit()
+
+
 class ProcRunner(QThread):
     """Führt ein einzelnes Kommando aus und streamt dessen Ausgabe (z. B. Toolbox-Build)."""
     line = Signal(str)
@@ -139,6 +198,8 @@ class ProcRunner(QThread):
             self.line.emit(f"[Fehler] {exc}")
             self.done.emit(1)
             return
+        if self._cancel:                    # abgebrochen, bevor der Prozess lief
+            self._proc.terminate()
         _pump_process_output(self._proc, lambda: self._cancel, self.line.emit)
         _reap(self._proc)
         self.done.emit(self._proc.returncode or 0)
@@ -220,9 +281,17 @@ class ScanRunner(QThread):
             pass
 
     def run(self) -> None:  # noqa: C901
-        os.makedirs(self._outdir, exist_ok=True)
-        master = os.path.join(self._outdir, "secsuite.log")
-        with open(master, "a", encoding="utf-8") as logfh:
+        # Ausgabeziel vorbereiten. Scheitert das, bricht der Lauf sauber ab —
+        # aber all_done MUSS feuern, sonst bleibt die GUI im „läuft"-Zustand hängen.
+        try:
+            os.makedirs(self._outdir, exist_ok=True)
+            logfh = open(os.path.join(self._outdir, "secsuite.log"),
+                         "a", encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            self.line.emit(f"[Fehler] Ausgabeordner/Log nicht nutzbar: {exc}")
+            self.all_done.emit(self._outdir)
+            return
+        try:
             for item in self._items:
                 if self._cancel:
                     break
@@ -304,4 +373,11 @@ class ScanRunner(QThread):
                     self._emba_container = None
 
                 self.item_finished.emit(tool.name, rc_total)
-        self.all_done.emit(self._outdir)
+        except Exception as exc:  # noqa: BLE001 — ein Lauf darf den Thread nie still sterben lassen
+            self.line.emit(f"[Fehler im Scan-Lauf] {exc}")
+        finally:
+            try:
+                logfh.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.all_done.emit(self._outdir)

@@ -212,6 +212,169 @@ def _ex_zap_json(path: str) -> list[str]:
     return out
 
 
+# ------------------------------------------------------- EMBA-Report-Digest ----
+# EMBA schreibt pro Modul eine .txt (ANSI-gefärbt). Der Konsolen-Mitschnitt ist
+# riesig (~1 MB) und großteils Fortschritt — als KI-Eingabe untauglich. Dieser
+# Digest liest nur die sicherheitsrelevanten Module, zieht die Fundzeilen heraus,
+# maskiert Hashes und deckelt die Größe.
+_EMBA_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_EMBA_CRYPT = re.compile(r"\$(1|2[abxy]?|5|6|y)\$[^\s:*'\"]+")
+# Platzhalter/Falschtreffer, die EMBA als „Hash" meldet (OpenSSH-Binary etc.).
+_EMBA_FP = ("xxxxxxxx", "jdjh")
+
+
+_EMBA_PATHS = [
+    (re.compile(r"\S*rootfs\.sqsh_extract"), "[rootfs]"),
+    (re.compile(r"\S*_portable_ascii_extract"), "[initrd]"),
+    (re.compile(r"\S*_unblob_extracted\S*?\.tar_extract"), "[img]"),
+]
+
+
+def _emba_mask(line: str) -> str:
+    """Crypt-Hashes auf ihren Typ-Marker kürzen ($5$…) — Geheimnis bleibt am Fundort."""
+    return _EMBA_CRYPT.sub(lambda m: f"${m.group(1)}$…", line)
+
+
+def _emba_short(line: str) -> str:
+    """Lange unblob-Extraktionspfade auf den aussagekräftigen Rest kürzen."""
+    for rx, rep in _EMBA_PATHS:
+        line = rx.sub(rep, line)
+    return line
+
+
+def _emba_txt(emba_dir: str, name: str) -> str:
+    return _EMBA_ANSI.sub("", _read(os.path.join(emba_dir, name)))
+
+
+def _emba_hits(text: str, limit: int, want=None, mask: bool = False) -> list[str]:
+    """`[+]`-Fundzeilen (ohne Marker), dedupliziert, optional gefiltert/maskiert."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s.startswith("[+]"):
+            continue
+        s = s[3:].strip()
+        if not s or (want and not any(w in s.lower() for w in want)):
+            continue
+        if any(fp in s.lower() for fp in _EMBA_FP):
+            continue
+        if mask:
+            s = _emba_mask(s)
+        s = _emba_short(s)
+        if s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def emba_digest(emba_dir: str, max_chars: int = 16_000) -> str:
+    """Kompakte, strukturierte Befund-Übersicht aus den EMBA-Modulberichten.
+
+    Als KI-Eingabe gedacht: gebündelt, gedeckelt, Hashes maskiert. Fehlt ein
+    Modul, wird es übersprungen. Nie eine Exception nach außen.
+    """
+    sec: list[str] = []
+    try:
+        # 1) Software-Inventar (Kernel/Distro/Bootloader) + CVE/Exploit-Überblick
+        agg = _emba_txt(emba_dir, "f50_base_aggregator.txt")
+        if agg:
+            base, comps = [], []
+            for ln in agg.splitlines():
+                m = re.search(r"Component details:\s*(\S+)\s*:\s*(\S+)\s*:\s*CVEs:\s*(\d+)", ln)
+                if not m:
+                    continue
+                name, ver, cves = m.group(1), m.group(2), int(m.group(3))
+                ex = re.search(r"Exploits:\s*(\d+)", ln)
+                exn = int(ex.group(1)) if ex else 0
+                if name in ("linux_kernel", "buildroot", "u-boot") and name not in " ".join(base):
+                    base.append(f"{name} {ver}")
+                if cves or exn:
+                    comps.append(f"{name} {ver}: {cves} CVE"
+                                 + (f", {exn} Exploit(s)" if exn else ""))
+            if base:
+                sec.append("### System\n" + "\n".join("  - " + b for b in base[:6]))
+            if comps:
+                sec.append("### Komponenten mit CVEs/Exploits\n"
+                           + "\n".join("  - " + c for c in comps[:25]))
+            sev = [re.sub(r"^\[\+\]\s*", "", l.strip())
+                   for l in agg.splitlines()
+                   if re.search(r"Identified \d+ (Critical|High|Medium|Low)"
+                                r"|possible exploits available|Remote exploits:", l)]
+            if sev:
+                sec.append("### CVE-Schweregrade / Exploits (EMBA-Zählung)\n"
+                           + "\n".join("  - " + s for s in sev)
+                           + "\n  - Achtung: cve_bin_tool zählt Kernel-CVEs stark über "
+                             "(reines Versions-Matching) — die Gesamtzahl kritisch einordnen.")
+
+        # 2) Zugangsdaten / Hashes (maskiert) — s108 bringt u. a. den passwortlosen
+        #    initrd-root (root::::::::), den s50/s107 NICHT zeigen.
+        cred: list[str] = []
+        for mod, want in (("s50_authentication_check.txt",
+                           ("possible hash", "uid zero", "root account")),
+                          ("s107_deep_password_search.txt", ("hash:",)),
+                          ("s108_stacs_password_search.txt", ("hash:",))):
+            cred += _emba_hits(_emba_txt(emba_dir, mod), 8, want=want, mask=True)
+        cred = list(dict.fromkeys(cred))          # über Module hinweg deduplizieren
+        if cred:
+            sec.append("### Zugangsdaten / Passwort-Hashes (Werte maskiert)\n"
+                       + "\n".join("  - " + c for c in cred[:14]))
+
+        # 3) Passwort-Dateien, schwache Rechte, SSH (ebenfalls maskiert)
+        misc: list[str] = []
+        misc += _emba_hits(_emba_txt(emba_dir, "s45_pass_file_check.txt"), 4,
+                           want=("password related", "root account"), mask=True)
+        misc += _emba_hits(_emba_txt(emba_dir, "s40_weak_perm_check.txt"), 6,
+                           want=("setuid", "setgid", "world", "weak shadow"), mask=True)
+        misc += _emba_hits(_emba_txt(emba_dir, "s85_ssh_check.txt"), 4,
+                           want=("ssh configuration", "backdoor", "root login"), mask=True)
+        if misc:
+            sec.append("### Rechte / Dateien / SSH\n"
+                       + "\n".join("  - " + m for m in misc[:12]))
+
+        # 4) Interessante / Post-Exploitation-Binärdateien (nur Basenames)
+        s95 = _emba_txt(emba_dir, "s95_interesting_files_check.txt")
+        bins: list[str] = []
+        seen_b: set[str] = set()
+        for raw in s95.splitlines():
+            s = raw.strip()
+            if not (s.startswith("./") or s.startswith("/")) or " " not in s:
+                continue
+            b = os.path.basename(s.split(" ")[0])
+            if b and b not in seen_b and not re.search(r"\.(so|py)(\.|$)|-gdb", b):
+                seen_b.add(b)
+                bins.append(b)
+        if bins:
+            sec.append("### Interessante/Post-Exploit-Binärdateien\n  - "
+                       + ", ".join(sorted(bins)[:25]))
+
+        # 5) Binär-Härtung: wie viele ohne Stack-Canary / ohne RELRO
+        s12 = _emba_txt(emba_dir, "s12_binary_protection.txt")
+        total = sum(1 for l in s12.splitlines() if "Canary found" in l)
+        no_can = sum(1 for l in s12.splitlines() if "No Canary found" in l)
+        no_relro = sum(1 for l in s12.splitlines() if l.lstrip().startswith("No RELRO"))
+        if total:
+            sec.append(f"### Binär-Härtung\n  - {no_can} von {total} Binärdateien ohne "
+                       f"Stack-Canary, {no_relro} ohne RELRO (inkl. Kernel-Module).")
+
+        # 6) Kernel: benannte CVEs/LPE (s25 nennt konkrete CVE-IDs, anders als die
+        #    reinen f50-Zählwerte).
+        kern = _emba_hits(_emba_txt(emba_dir, "s25_kernel_check.txt"), 10, want=("cve-",))
+        if kern:
+            sec.append("### Kernel — benannte CVEs/LPE\n"
+                       + "\n".join("  - " + k for k in kern))
+    except Exception:  # noqa: BLE001 — der Digest darf nie werfen (Worker/summarize_run)
+        pass
+
+    digest = "\n\n".join(sec).strip()
+    if len(digest) > max_chars:
+        digest = digest[:max_chars].rsplit("\n", 1)[0] + "\n  …[gekürzt]…"
+    return digest
+
+
 def summarize_run(outdir: str) -> str:
     """Kurze Befund-Übersicht über alle Tool-Ausgaben eines Laufs."""
     sections: list[str] = []
@@ -236,12 +399,14 @@ def summarize_run(outdir: str) -> str:
         if z:
             sections.append("### OWASP ZAP (Report)\n" + "\n".join(f"  - {f}" for f in z[:60]))
 
-    # 3) EMBA-Hinweis (eigener Report-Baum)
+    # 3) EMBA: strukturierter Digest aus den Modulberichten (nicht der Rohlog)
     emba_dir = os.path.join(outdir, "emba")
     if os.path.isdir(emba_dir):
-        f_html = glob.glob(os.path.join(emba_dir, "**", "*.html"), recursive=True)
-        sections.append(f"### EMBA\n  - Report-Baum unter {emba_dir} "
-                        f"({len(f_html)} HTML-Seiten).")
+        dig = emba_digest(emba_dir)
+        if dig:
+            sections.append(dig + f"\n\n  - Vollständiger Report: {emba_dir}/html-report/index.html")
+        else:
+            sections.append(f"### EMBA\n  - Report-Baum unter {emba_dir}")
 
     if not sections:
         return "Keine auffälligen Befunde automatisch erkannt (Details im Log)."

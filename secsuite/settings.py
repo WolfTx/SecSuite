@@ -14,6 +14,9 @@ class Settings:
     def __init__(self) -> None:
         self._s = QSettings(ORG, APP)
 
+    def sync(self) -> None:
+        self._s.sync()
+
     # Allgemein
     def language(self) -> str:
         return str(self._s.value("language", "de"))
@@ -26,6 +29,18 @@ class Settings:
 
     def set_dark(self, dark: bool) -> None:
         self._s.setValue("dark", bool(dark))
+
+    def scale(self) -> float | None:
+        """In der GUI gewählte Skalierung. None = nie gewählt (dann gilt die Config),
+        0 = ausdrücklich „wie im System"."""
+        v = self._s.value("ui_scale", None)
+        try:
+            return None if v is None else float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def set_scale(self, scale: float) -> None:
+        self._s.setValue("ui_scale", float(scale))
 
     def model(self) -> str:
         return str(self._s.value("model", "bartowski"))
@@ -52,3 +67,20 @@ class Settings:
 
     def set_geometry(self, geo) -> None:
         self._s.setValue("geometry", geo)
+
+    # Update-Prüfung (automatisch im Hintergrund — nur melden, nie anwenden)
+    def auto_update_check(self) -> bool:
+        return self._s.value("auto_update_check", False, type=bool)
+
+    def set_auto_update_check(self, on: bool) -> None:
+        self._s.setValue("auto_update_check", bool(on))
+
+    def last_update_check(self) -> float:
+        """Unix-Zeit der letzten Prüfung (0 = noch nie)."""
+        try:
+            return float(self._s.value("last_update_check", 0.0))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def set_last_update_check(self, ts: float) -> None:
+        self._s.setValue("last_update_check", float(ts))

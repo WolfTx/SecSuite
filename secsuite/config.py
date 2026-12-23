@@ -34,6 +34,8 @@ _DEFAULTS: dict = {
     "paths": {
         "artex_dir": "",                 # Clone von e-m-b-a/… ARTEX; leer = ARTEX-Funktionen aus
         "ki_dir": "",                    # Verzeichnis des LLM-Routers (z. B. llama.cpp); leer = kein Router-Steuern
+        "gufo_dir": "",                  # Verzeichnis des gufo-Starters (gufo-Skript); leer = keine gufo-Engine
+        "strix_dir": "",                 # Clone von usestrix/strix (mit Wrapper strix-ki); leer = kein strix
     },
     "llm": {
         "host": "127.0.0.1",
@@ -43,6 +45,23 @@ _DEFAULTS: dict = {
         "models": [
             {"key": "local", "label": "Lokales Modell", "profile": "default"},
         ],
+        # Optionale zweite Engine „gufo" (ROCm-Container) auf eigenem Port. Leere
+        # gufo_models = keine gufo-Engine in der GUI. Jeder Eintrag: key/label/model.
+        "gufo_port": 8091,
+        "gufo_default_model": "",
+        "gufo_models": [],
+        # strix-Profile: eigene Auswahl für den agentischen Pentest (usestrix/strix).
+        # strix lädt einen sehr großen System-Prompt (~69k Tokens) und fährt den
+        # ki-Router seriell — es braucht ein Profil mit großem Einzel-Kontext
+        # (parallel 1/2, hohe ctx-size), NICHT die ARTEX-Profile (parallel 5, der
+        # Kontext wird auf die Slots geteilt). Leer = Wrapper-Standard (STRIX_KI_PROFIL).
+        # Jeder Eintrag: profile (Name beim ki-Router), label (Anzeige).
+        "strix_profiles": [],
+    },
+    "ui": {
+        # Skalierung der Oberfläche: 0 = wie im System, sonst Faktor (z. B. 1.5 auf
+        # einem 4K-Monitor, den der Desktop nicht selbst skaliert).
+        "scale": 0,
     },
     "network": {
         "protected_interfaces": [],      # z. B. ["eno1"] — werden NIE umkonfiguriert, nur gewarnt
@@ -89,6 +108,15 @@ def paths() -> dict:
 
 def llm() -> dict:
     return _CFG["llm"]
+
+
+def ui_scale() -> float:
+    """Skalierung aus der Config; 0 = wie im System. Unsinnige Werte zählen als 0."""
+    try:
+        v = float(_CFG["ui"].get("scale", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+    return v if 0.5 <= v <= 4 else 0.0
 
 
 def network() -> dict:

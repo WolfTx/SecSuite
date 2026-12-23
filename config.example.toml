@@ -18,15 +18,34 @@ logo     = ""
 # Externe Dienste, die SecSuite nur ANSTEUERT (nicht Teil dieses Repos):
 #   artex_dir = Clone des ARTEX-Projekts (für die ARTEX-Integration). Leer = aus.
 #   ki_dir    = Verzeichnis deines LLM-Routers (Start/Stop-Skript). Leer = kein Steuern.
+#   gufo_dir  = Verzeichnis eines zweiten LLM-Starters „gufo". Leer = keine gufo-Engine.
+#   strix_dir = Clone von usestrix/strix (mit Wrapper strix-ki). Leer = kein strix.
 # Siehe README (Abschnitte ARTEX / Modelle) und MODELS.md.
 artex_dir = ""
 ki_dir    = ""
+gufo_dir  = ""
+strix_dir = ""
+
+[ui]
+# Größe der Oberfläche: 0 = wie im System, sonst Faktor (z. B. 1.5 auf einem
+# 4K-Monitor, den der Desktop nicht selbst skaliert). In der GUI umschaltbar; was
+# dort gewählt wird, geht vor.
+scale = 0
 
 [llm]
 # SecSuite spricht einen OpenAI-kompatiblen Endpoint an (http://host:port/v1).
 host          = "127.0.0.1"
 port          = 8090
 default_model = "local"
+
+# Optionale zweite Engine „gufo" (eigener Starter + Port). Leere gufo_models =
+# keine gufo-Engine in der GUI. model = der Name, den der gufo-Starter erwartet.
+# gufo_port          = 8091
+# gufo_default_model = "mein-gufo-modell"
+# [[llm.gufo_models]]
+# key   = "mein-gufo-modell"
+# label = "Mein gufo-Modell"
+# model = "mein-gufo-modell"
 
 # Auswahl im Modell-Dropdown. profile = der Modellname, den dein Endpoint/Router erwartet.
 [[llm.models]]
@@ -43,6 +62,15 @@ profile = "default"
 # key     = "fallback"
 # label   = "Fallback-Modell"
 # profile = "mein-fallback-profil"
+
+# Eigene Profilauswahl für strix (agentischer Pentest, usestrix/strix). strix lädt
+# einen sehr großen System-Prompt (~69k Tokens) und fährt den Router seriell — es
+# braucht ein Profil mit großem EINZEL-Kontext (parallel 1/2, hohe ctx-size), nicht
+# ein auf viele Slots geteiltes Profil. Leer/weggelassen = der Wrapper strix-ki
+# entscheidet (STRIX_KI_PROFIL). Erstes Profil = Standard im strix-Dialog.
+# [[llm.strix_profiles]]
+# profile = "mein-pentest-profil"
+# label   = "Mein Pentest-Profil"
 
 [network]
 # Interfaces, die SecSuite NIE umkonfiguriert und nur mit Warnhinweis zeigt

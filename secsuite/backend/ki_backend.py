@@ -16,8 +16,11 @@ Referenz-Hardware stehen in MODELS.md.
 """
 from __future__ import annotations
 
+import json
 import socket
 import subprocess
+import time
+import urllib.request
 
 from ..config import llm as _llm
 from ..config import paths as _paths
@@ -33,6 +36,7 @@ KI_ENDPOINT = f"http://{KI_HOST}:{KI_PORT}/v1"
 _MODELS = _CFG.get("models", []) or [{"key": "local", "label": "Lokales Modell", "profile": "default"}]
 MODEL_PROFILES = {m["key"]: m.get("profile", m["key"]) for m in _MODELS}
 MODEL_LABELS = {m["key"]: m.get("label", m["key"]) for m in _MODELS}
+MODEL_ORDER = [m["key"] for m in _MODELS]
 DEFAULT_MODEL = str(_CFG.get("default_model") or _MODELS[0]["key"])
 
 
@@ -68,12 +72,35 @@ def _ki(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
                           capture_output=True, timeout=timeout)
 
 
-def start() -> tuple[bool, str]:
+# Optionale Parameter-Overrides für den Router-Start. Leerer Wert = Profilwert.
+# Der Router reicht diese Flags an llama-server weiter (Kommandozeile > Profil).
+_KI_PARAM_FLAGS: dict[str, str] = {
+    "ctx": "--ctx-size",
+    "reasoning": "--reasoning-effort",
+    "temp": "--temperature",
+    "top_p": "--top-p",
+    "top_k": "--top-k",
+    "min_p": "--min-p",
+    "seed": "--seed",
+}
+
+
+def param_argv(params: dict | None) -> list[str]:
+    """Baut die Override-Flags für `ki start` aus einem Parameter-Dict (leer = Profil)."""
+    argv: list[str] = []
+    for key, flag in _KI_PARAM_FLAGS.items():
+        val = str((params or {}).get(key, "")).strip()
+        if val:
+            argv += [flag, val]
+    return argv
+
+
+def start(params: dict | None = None) -> tuple[bool, str]:
     if ki_running():
         return True, "Endpoint erreichbar"
     if not ki_controllable():
         return ki_running(), _NO_ROUTER
-    r = _ki("start")
+    r = _ki("start", *param_argv(params))
     return ki_running(), (r.stdout + r.stderr).strip()
 
 
@@ -103,11 +130,52 @@ def model_available(model_key: str) -> bool:
 
 def preload(model_key: str) -> tuple[bool, str]:
     """Modell vorab laden (optional — sonst lädt der Router beim ersten Request)."""
+    return preload_profile(profile_for(model_key))
+
+
+def model_status(profile: str) -> str:
+    """Ladezustand eines Profils laut Router: 'loaded' | 'loading' | 'unloaded'
+    oder '' (unbekannt/nicht erreichbar). Quelle: GET /models, Feld status.value."""
+    url = f"http://{KI_HOST}:{KI_PORT}/models"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as resp:  # noqa: S310 (localhost)
+            data = json.load(resp)
+    except Exception:  # noqa: BLE001
+        return ""
+    for m in data.get("data", []):
+        if m.get("id") == profile:
+            st = m.get("status")
+            return str(st.get("value", "")) if isinstance(st, dict) else str(st or "")
+    return ""
+
+
+def wait_loaded(profile: str, timeout: float = 360.0, poll: float = 3.0) -> tuple[bool, str]:
+    """Blockiert, bis das Profil 'loaded' meldet (oder Timeout). Nötig für Verbraucher,
+    die ein sofort antwortendes Modell brauchen (strix) — der Router lädt asynchron."""
+    deadline = time.monotonic() + timeout
+    last = ""
+    while time.monotonic() < deadline:
+        st = model_status(profile)
+        last = st or last
+        if st == "loaded":
+            return True, "loaded"
+        time.sleep(poll)
+    return False, f"Timeout beim Warten auf '{profile}' (zuletzt: {last or 'unbekannt'})"
+
+
+def preload_profile(profile: str, wait: bool = True) -> tuple[bool, str]:
+    """Ein Profil direkt (per Profilname) vorab laden. Der Router lädt asynchron;
+    mit wait=True (Standard) wird blockiert, bis es wirklich 'loaded' ist — sonst
+    rennt ein sofort gestarteter Verbraucher (strix) gegen das noch ladende Modell."""
     if not ki_controllable():
         return False, _NO_ROUTER
-    prof = profile_for(model_key)
     try:
-        r = _ki("laden", prof, timeout=600)
-        return r.returncode == 0, (r.stdout + r.stderr).strip()
+        r = _ki("laden", profile, timeout=600)
     except Exception as exc:  # noqa: BLE001
         return False, str(exc)
+    if r.returncode != 0:
+        return False, (r.stdout + r.stderr).strip()
+    if not wait:
+        return True, (r.stdout + r.stderr).strip()
+    ok, msg = wait_loaded(profile)
+    return ok, msg if ok else f"laden angestoßen, aber {msg}"
