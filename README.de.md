@@ -56,7 +56,7 @@ Bestätigung im Autorisierungs-Dialog.
 - **Python 3.11+** (die Config nutzt `tomllib`),
 - **git**,
 - ein **OpenAI-kompatibles LLM-Endpoint** für die KI-Auswertung — siehe
-  [MODELS.md](MODELS.md). Ohne Endpoint laufen alle Scans; nur „Mit KI auswerten“
+  [MODELS.de.md](MODELS.de.md). Ohne Endpoint laufen alle Scans; nur „Mit KI auswerten“
   bleibt dann leer.
 
 ## Schnellstart
@@ -139,7 +139,7 @@ artex_dir = ""             # optional: ARTEX-Projektverzeichnis
 [llm]
 host = "127.0.0.1"
 port = 8090
-# ... Modelle: siehe config.example.toml und MODELS.md
+# ... Modelle: siehe config.example.toml und MODELS.de.md
 
 [network]
 protected_interfaces = []  # z. B. ["eno1"] — werden nie zum Scannen umkonfiguriert
@@ -162,7 +162,7 @@ zeigt den Titel und (falls vorhanden) das Logo. `config.toml` und der Ordner
 
 Welches KI-Modell SecSuite nutzt, legst du in `[llm]` fest. Die Suite spricht jedes
 OpenAI-kompatible Endpoint an (llama.cpp, Ollama, vLLM, LM Studio, …). Empfehlungen,
-Referenz-Hardware und Download-Links der getesteten Modelle: **[MODELS.md](MODELS.md)**.
+Referenz-Hardware und Download-Links der getesteten Modelle: **[MODELS.de.md](MODELS.de.md)**.
 
 ## Toolbox & Sidecars
 
@@ -286,7 +286,7 @@ scripts/    artex_ctl.sh  nginx-ki-proxy.conf
 setup/      emba.sh  pull-sidecars.sh  artex.sh  update.sh
 toolbox/    Dockerfile  build.sh  emba-overlay/ (Profile + Patch)  emba-src/ (Klon, nicht eingecheckt)
 docs/       HELP.en.md  HELP.de.md   (Handbuch in der App)
-install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  LICENSE
+install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  MODELS.de.md  LICENSE
 ```
 
 ## Lizenz

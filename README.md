@@ -278,7 +278,7 @@ scripts/    artex_ctl.sh  nginx-ki-proxy.conf
 setup/      emba.sh  pull-sidecars.sh  artex.sh  update.sh
 toolbox/    Dockerfile  build.sh  emba-overlay/ (profiles + patch)  emba-src/ (clone, not checked in)
 docs/       HELP.en.md  HELP.de.md   (in-app handbook)
-install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  LICENSE
+install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.md  MODELS.de.md  LICENSE
 ```
 
 ## License

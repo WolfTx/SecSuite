@@ -1,16 +1,19 @@
-# KI-Modelle in SecSuite
+<!-- Language / Sprache -->
+**English** · [Deutsch](MODELS.de.md)
 
-SecSuite nutzt ein lokales Sprachmodell für zwei Dinge: die **Auswertung** von
-Tool-Ausgaben in der GUI und – optional – die **LLM-Agenten** von ARTEX. Die Suite
-hängt dabei an **keinem bestimmten Modell**. Sie spricht jedes **OpenAI-kompatible
-Endpoint** an; welches Modell dahinter läuft, entscheidest du in der Config.
+# AI models in SecSuite
+
+SecSuite uses a local language model for two things: the **analysis** of tool output
+in the GUI and — optionally — the **LLM agents** of ARTEX. The suite depends on **no
+particular model**. It talks to any **OpenAI-compatible endpoint**; which model runs
+behind it is your choice in the config.
 
 ---
 
-## 1. Wie SecSuite an das Modell kommt
+## 1. How SecSuite reaches the model
 
-SecSuite ruft einen OpenAI-kompatiblen Chat-Endpoint auf (`/v1/chat/completions`).
-Alles Modellspezifische steht im Abschnitt `[llm]` deiner `config.toml`:
+SecSuite calls an OpenAI-compatible chat endpoint (`/v1/chat/completions`). Everything
+model-specific lives in the `[llm]` section of your `config.toml`:
 
 ```toml
 [llm]
@@ -19,123 +22,120 @@ port = 8090
 default_model = "bartowski"
 
   [[llm.models]]
-  key           = "bartowski"            # Schlüssel in der GUI-Auswahl
-  label         = "Qwen4 (sauber)"       # Anzeigename im Dropdown
-  profile       = "qwen4-bartowski"      # Wert im "model"-Feld der Anfrage
-  artex_profile = "qwen4-bartowski (lokal)"  # optional: Profilname in der ARTEX-DB
+  key           = "bartowski"            # key in the GUI selector
+  label         = "Qwen4 (clean)"        # display name in the dropdown
+  profile       = "qwen4-bartowski"      # value in the request's "model" field
+  artex_profile = "qwen4-bartowski (lokal)"  # optional: profile name in the ARTEX DB
 
   [[llm.models]]
   key           = "uncensored"
-  label         = "Qwen4 (unzensiert, Fallback)"
+  label         = "Qwen4 (uncensored, fallback)"
   profile       = "qwen4-uncensored"
   artex_profile = "qwen4-uncensored (Fallback)"
 ```
 
-- **`profile`** landet im `model`-Feld der Anfrage. Bei einem einfachen Endpoint,
-  das nur ein Modell bedient, trägst du einfach dessen Modellnamen ein.
-- **`key`/`label`** steuern nur die GUI-Auswahl.
-- **`artex_profile`** ist nur nötig, wenn du ARTEX nutzt (siehe unten).
+- **`profile`** goes into the request's `model` field. For a simple endpoint that
+  serves only one model, just enter that model's name.
+- **`key`/`label`** control only the GUI selection.
+- **`artex_profile`** is needed only if you use ARTEX (see below).
 
-### Optional: einen lokalen Router mitsteuern
+### Optional: also control a local router
 
-Wenn du einen lokalen Router betreibst, der per `model`-Feld zwischen mehreren
-großen Modellen umschaltet (und immer nur eines geladen hält), kann SecSuite ihn
-zusätzlich **starten/stoppen/vorladen**. Dafür zeigt `paths.ki_dir` auf ein
-Verzeichnis mit einem ausführbaren `ki`-Skript:
+If you run a local router that switches between several large models via the `model`
+field (and keeps only one loaded at a time), SecSuite can additionally
+**start/stop/preload** it. For that, `paths.ki_dir` points to a directory with an
+executable `ki` script:
 
 ```toml
 [paths]
-ki_dir = "/pfad/zu/deinem/router"   # enthält ein ausführbares "ki"
+ki_dir = "/path/to/your/router"   # contains an executable "ki"
 ```
 
-Fehlt das, ist das völlig in Ordnung: Du startest dein Endpoint selbst, und die
-Router-Knöpfe in der GUI melden nur „kein Router konfiguriert" statt zu stürzen.
+If this is absent, that is perfectly fine: you start your endpoint yourself, and the
+router buttons in the GUI simply report “no router configured” instead of crashing.
 
 ---
 
-## 2. Welches Modell? Die zwei Rollen
+## 2. Which model? The two roles
 
-SecSuite ist auf **zwei Rollen** ausgelegt, nicht auf zwei bestimmte Modelle:
+SecSuite is designed for **two roles**, not for two particular models:
 
-1. **Regelmodell (sauberes Original).** Für die normale Auswertung. Ein gutes,
-   unverbogenes Instruct-Modell liefert die beste Qualität.
-2. **Fallback (unzensiert/abliteriert).** Sicherheits-Tool-Ausgaben (Exploits,
-   Passwort-Hashes, Angriffspfade) lehnen manche Modelle ab. Die GUI bietet darum
-   „mit unzensiert wiederholen" an. Dafür ein abliteriertes Modell derselben
-   Familie, damit die Umschaltung zügig bleibt.
+1. **Main model (clean original).** For normal analysis. A good, unmodified instruct
+   model gives the best quality.
+2. **Fallback (uncensored/abliterated).** Some models refuse security-tool output
+   (exploits, password hashes, attack paths). The GUI therefore offers “retry with
+   uncensored”. For this, use an abliterated model from the same family, so the switch
+   stays quick.
 
-Beide Rollen auf **dasselbe** Modell zu legen ist erlaubt — dann entfällt der
-Fallback-Effekt. Du brauchst also mindestens eines, sinnvoll sind zwei.
+Putting both roles on the **same** model is allowed — then the fallback effect goes
+away. So you need at least one; two make sense.
 
 ---
 
-## 3. Referenz-Setup (Entwicklungsrechner)
+## 3. Reference setup (development machine)
 
-Entwickelt und getestet wurde SecSuite auf einem **AMD Ryzen AI Max („Strix Halo")**
-mit großem, geteiltem Speicher (unified memory, bis ~100 GB als GTT nutzbar) und
-**llama.cpp mit Vulkan-Backend**. Diese Wahl ist eine Empfehlung, keine Vorgabe.
+SecSuite was developed and tested on an **AMD Ryzen AI Max (“Strix Halo”)** with large,
+shared memory (unified memory, up to ~100 GB usable as GTT) and **llama.cpp with the
+Vulkan backend**. This choice is a recommendation, not a requirement.
 
-Modellfamilie: **Qwen4-35B-A3B** (MoE, A3B aktiv) als **reines Q8_0**.
+Model family: **Qwen4-35B-A3B** (MoE, A3B active) as **pure Q8_0**.
 
-| Rolle | Modell | Quant | ~Größe |
+| Role | Model | Quant | ~Size |
 |---|---|---|---|
-| Regelmodell | `bartowski/Qwen4-35B-A3B-GGUF` | Q8_0 | ~61 GB |
+| Main model | `bartowski/Qwen4-35B-A3B-GGUF` | Q8_0 | ~61 GB |
 | Fallback | `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF` | Q8_0 | ~62 GB |
 
-**Warum reines Q8_0 und nicht UD-/K_XL-Mischquants?** Auf dieser GPU (Vulkan) ist
-reines Q8_0 in der Praxis **schneller** als die „Unsloth Dynamic"-Varianten
-(UD-Q8_K_XL). Ein dritter Kandidat (`SC117/Qwen4-35B-A3B-abliterated-UD-GGUF`,
-UD-Q8_K_XL) wurde getestet und wieder verworfen: langsamer bei vergleichbarer
-Qualität. Prüfe vor dem Laden außerdem die Tensorarten im GGUF-Kopf — **BF16 rechnet
-diese GPU nicht nativ** (`bf16: 0`); das betrifft z. B. den mmproj-Teil mancher
-Repos (für reine Textauswertung unkritisch).
+**Why pure Q8_0 and not UD-/K_XL mixed quants?** On this GPU (Vulkan), pure Q8_0 is in
+practice **faster** than the “Unsloth Dynamic” variants (UD-Q8_K_XL). A third candidate
+(`SC117/Qwen4-35B-A3B-abliterated-UD-GGUF`, UD-Q8_K_XL) was tested and dropped:
+slower at comparable quality. Before loading, also check the tensor types in the GGUF
+header — **this GPU does not compute BF16 natively** (`bf16: 0`); that affects, for
+example, the mmproj part of some repos (irrelevant for pure text analysis).
 
-**Speicher.** Jedes dieser Modelle belegt grob 60 GB. Auf dem Referenzrechner läuft
-darum **nur ein großes Modell gleichzeitig** — der Router lädt beim Umschalten das
-andere nach und entlädt das vorige. Kleinere Quants (z. B. Q5/Q4) oder kleinere
-Modelle brauchen entsprechend weniger und laufen auch auf bescheidenerer Hardware.
+**Memory.** Each of these models takes roughly 60 GB. On the reference machine,
+therefore, **only one large model runs at a time** — on a switch the router loads the
+other and unloads the previous one. Smaller quants (e.g. Q5/Q4) or smaller models need
+correspondingly less and run on more modest hardware too.
 
-### Download der Referenzmodelle
+### Downloading the reference models
 
-Beide liegen als GGUF auf Hugging Face. Die folgenden Links sind auf die **geprüfte
-Revision** festgenagelt (`/resolve/<commit>/…`), laden also genau den getesteten
-Stand:
+Both are available as GGUF on Hugging Face. The following links are pinned to the
+**verified revision** (`/resolve/<commit>/…`), so they load exactly the tested state:
 
-**Regelmodell — bartowski (Revision `beca70c…`):**
+**Main model — bartowski (revision `beca70c…`):**
 ```
 https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/beca70cfdea28322e3ed11e224848936fb0ccfc6/Qwen4-35B-A3B-Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf
 https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/beca70cfdea28322e3ed11e224848936fb0ccfc6/Qwen4-35B-A3B-Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf
 ```
 
-**Fallback — OpenUncensored, abliteriert (Revision `81a0b3d…`):**
+**Fallback — OpenUncensored, abliterated (revision `81a0b3d…`):**
 ```
 https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF/resolve/81a0b3d826fcfb27cdc3a04ee91df94218a451d7/Qwen4-35B-A3B-Uncensored-Q8_0.gguf
 ```
 
-Nach dem Download die Integrität prüfen (SHA-256 der Repos bei Bedarf vom
-Herausgeber übernehmen):
+After downloading, verify integrity (take the repos' SHA-256 from the publisher if
+needed):
 ```sh
-sha256sum <datei>
+sha256sum <file>
 ```
 
-Starte dann einen llama.cpp-Server (oder ein anderes OpenAI-kompatibles Backend)
-auf diese Datei und trage Host/Port in `[llm]` ein.
+Then start a llama.cpp server (or another OpenAI-compatible backend) on that file and
+enter host/port in `[llm]`.
 
 ---
 
-## 4. Andere Endpoints / andere Modelle
+## 4. Other endpoints / other models
 
-SecSuite ist nicht an llama.cpp gebunden. Jedes OpenAI-kompatible Endpoint geht,
-z. B.:
+SecSuite is not tied to llama.cpp. Any OpenAI-compatible endpoint works, e.g.:
 
-- **llama.cpp** (`llama-server`) — die Referenz.
-- **Ollama** (`/v1`-kompatibel), **LM Studio**, **vLLM**, **text-generation-webui**.
-- Ein **entferntes** OpenAI-kompatibles Endpoint.
+- **llama.cpp** (`llama-server`) — the reference.
+- **Ollama** (`/v1`-compatible), **LM Studio**, **vLLM**, **text-generation-webui**.
+- A **remote** OpenAI-compatible endpoint.
 
-Trage einfach dessen `host`/`port` und den jeweiligen `profile`-/Modellnamen in
-`[llm]` ein. Für Auswertung von Sicherheits-Tool-Ausgaben empfiehlt sich ein Modell,
-das solche Inhalte nicht reflexhaft ablehnt — sonst bleibt der Fallback leer.
+Just enter its `host`/`port` and the respective `profile`/model name in `[llm]`. For
+analyzing security-tool output, a model that does not reflexively refuse such content
+is advisable — otherwise the fallback stays empty.
 
-> **Hinweis zur Nutzung.** SecSuite ist für **autorisierte** Sicherheitsprüfungen
-> gedacht. Das gilt auch für die Modellauswahl: Ein abliteriertes Modell ändert
-> nichts an deiner Verantwortung, nur Ziele zu prüfen, für die du eine Erlaubnis hast.
+> **Note on use.** SecSuite is meant for **authorized** security testing. That applies
+> to the model choice too: an abliterated model changes nothing about your
+> responsibility to test only targets you have permission for.
