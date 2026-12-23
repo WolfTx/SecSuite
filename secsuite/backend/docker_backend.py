@@ -87,6 +87,13 @@ def run_argv(
         argv += ["--cap-add", "NET_RAW", "--cap-add", "NET_ADMIN"]
     os.makedirs(outdir, exist_ok=True)
     argv += ["-v", f"{outdir}:/out"]
+    # ZAP schreibt Berichte nur, wenn /zap/wrk gemountet ist: zap-baseline.py prüft das
+    # hart, sobald -J/-r/-w/-x gesetzt sind, und bricht sonst ab, bevor es überhaupt
+    # scannt („… /zap/wrk is not mounted"). Denselben Ausgabeordner zusätzlich dort
+    # einhängen; die -J/-r-Pfade zeigen weiter auf /out (gleicher Host-Ordner), die
+    # Vorbedingung ist damit erfüllt und der Bericht landet im Ausgabeordner.
+    if image == ZAP_IMAGE:
+        argv += ["-v", f"{outdir}:/zap/wrk"]
     if firmware:
         fdir = os.path.dirname(os.path.abspath(firmware))
         argv += ["-v", f"{fdir}:/fw:ro"]

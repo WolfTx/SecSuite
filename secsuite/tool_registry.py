@@ -318,6 +318,49 @@ WEB: list[Tool] = [
       de="DNS-Abfragen/Brute (A, AAAA, CNAME …).", en="DNS queries/brute."),
 ]
 
+# ------------------------------------------------- Web-Profile (Szenario × Stufe) ----
+# Zwei getrennte Achsen: das „Szenario" bestimmt, WELCHE Prüfgruppen infrage kommen,
+# die „Stufe", WIE intensiv. Das angewandte Profil ist die Schnittmenge beider.
+# Intrusive Prüfungen (z. B. sqlmap) werden NIE automatisch gewählt — das bleibt ein
+# bewusster, über das Autorisierungs-Gate abgesicherter Einzelklick.
+#
+# Szenario: (key, (Label de, en), erlaubte Gruppen | None = alle)
+WEB_SCENARIOS = [
+    ("general", ("Allgemein", "General"), None),
+    ("static",  ("Statische Seite", "Static site"),
+     {"Recon", "SSL/TLS", "Vuln", "Content", "DNS/Recon"}),
+    ("cms",     ("CMS / WordPress", "CMS / WordPress"),
+     {"Recon", "SSL/TLS", "Vuln", "CMS", "Content", "Injection", "DNS/Recon"}),
+    ("api",     ("API / Headless", "API / headless"),
+     {"Recon", "SSL/TLS", "Vuln", "Content", "Injection", "DNS/Recon"}),
+]
+# Stufe: (key, (Label de, en))
+WEB_LEVELS = [
+    ("quick",    ("Schnell", "Quick")),
+    ("standard", ("Standard", "Standard")),
+    ("thorough", ("Gründlich", "Thorough")),
+]
+
+
+def _web_level_ok(tool: Tool, level_key: str) -> bool:
+    """Gehört das Tool zu dieser Stufe? Intrusiv ist auf jeder Stufe ausgeschlossen."""
+    if tool.intensity == Intensity.INTRUSIVE:
+        return False
+    soft = tool.intensity in (Intensity.PASSIVE, Intensity.SAFE)
+    if level_key == "quick":
+        return soft                                   # nur passiv/sanft
+    if level_key == "standard":
+        return soft or tool.default_enabled           # + empfohlene aktive
+    return True                                       # „gründlich": alle nicht-intrusiven
+
+
+def web_profile_ids(scenario_key: str, level_key: str) -> set[str]:
+    """IDs der Web-Tools, die ein Profil (Szenario × Stufe) auswählt."""
+    groups = next((g for k, _l, g in WEB_SCENARIOS if k == scenario_key), None)
+    return {t.id for t in WEB
+            if (groups is None or t.group in groups) and _web_level_ok(t, level_key)}
+
+
 # ------------------------------------------------------------------- Firmware ----
 FW: list[Tool] = [
     T("fw-file", "file (Dateityp)", Category.FIRMWARE, "Info", "file",

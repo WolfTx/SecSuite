@@ -12,7 +12,7 @@ import time
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QScrollArea,
-    QVBoxLayout, QWidget,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ..backend import updates
@@ -154,6 +154,11 @@ class UpdatesDialog(QDialog):
         h.addWidget(Dot(color))
         name = ElideLabel(r.get("label", r.get("key", "")), "strong")
         name.setFixedWidth(200)
+        # ElideLabel hat horizontal QSizePolicy.Ignored; damit zeichnet das Layout die
+        # feste Breite zwar, ignoriert sie aber beim Setzen der Folgespalte — die
+        # Version landet dann über dem Namen. Fixed erzwingt die 200 px auch in der
+        # Positionsrechnung (Elision über die feste Breite bleibt erhalten).
+        name.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         h.addWidget(name)
         inst = r.get("installed", "") or "—"
         av = r.get("available", "")

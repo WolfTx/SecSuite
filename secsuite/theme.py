@@ -102,6 +102,7 @@ QComboBox QAbstractItemView::item:selected, QMenu::item:selected {{ background:{
 QMenu::item {{ padding:8px 22px 8px 14px; border-radius:6px; }}
 QMenu::item:disabled {{ color:{t['faint']}; }}
 QPlainTextEdit, QTextEdit {{ background:{t['field']}; border:1px solid {t['line']}; border-radius:12px; padding:8px; selection-background-color:{t['acc']}; selection-color:{t['onacc']}; }}
+QPlainTextEdit[role="dim"] {{ color:{t['dim']}; }}
 QFrame[card="true"] QPlainTextEdit {{ border:none; }}
 
 QProgressBar {{ background:{t['off']}; border:none; border-radius:3px; }}

@@ -14,8 +14,18 @@ SYSTEM_PROMPT_DE = (
     "strukturiert zusammen: (1) bestätigte/wahrscheinliche Schwachstellen mit "
     "Schweregrad (kritisch/hoch/mittel/niedrig/info), (2) auffällige Dienste/Ports, "
     "(3) konkrete nächste Prüfschritte. Sei präzise, keine Spekulation ohne Beleg, "
-    "nenne betroffene Hosts/URLs. Antworte auf Deutsch."
+    "nenne betroffene Hosts/URLs. "
+    "Antworte AUSSCHLIESSLICH auf Deutsch und verwende KEINE chinesischen, "
+    "japanischen oder koreanischen Schriftzeichen. Nutze korrekte deutsche Umlaute "
+    "(ä, ö, ü, ß)."
 )
+
+# Stabileres Sampling gegen Ausreißer (CJK-Einsprengsel, Wiederholungen), die
+# besonders abliterierte Modelle wie qwen4-unzensiert zeigen: etwas fokussierter
+# (top_p) plus leichte Wiederholungs-Strafe. Gilt für ki und gufo (beide llama.cpp).
+# Das ersetzt nicht die Empfehlung, für die Auswertung das saubere qwen4 zu nutzen —
+# es dämpft nur die Symptome, wenn doch das unzensierte Modell läuft.
+_SAMPLING = {"top_p": 0.9, "repeat_penalty": 1.1}
 
 
 def _messages(tool_output: str, context: str) -> list[dict]:
@@ -42,6 +52,7 @@ def analyze(tool_output: str, model_name: str, context: str = "",
         "messages": _messages(tool_output, context),
         "temperature": 0.3,
         "stream": False,
+        **_SAMPLING,
     }
     resp = requests.post(f"{base}/chat/completions", json=payload, timeout=timeout)
     resp.raise_for_status()
@@ -71,6 +82,7 @@ def analyze_stream(tool_output: str, model_name: str, context: str = "",
         "max_tokens": max_tokens,
         "stream": True,
         "timings_per_token": True,   # llama.cpp hängt je Chunk ein timings-Objekt an
+        **_SAMPLING,
     }
     with requests.post(f"{base}/chat/completions", json=payload,
                        stream=True, timeout=timeout) as resp:

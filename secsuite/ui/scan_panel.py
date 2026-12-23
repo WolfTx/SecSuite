@@ -193,6 +193,8 @@ class ScanPanel(QWidget):
         self._show_all: Switch | None = None
         self._target_input: TargetInput | None = None
         self._fw_edit: QLineEdit | None = None
+        self._scn = None                          # Web: Szenario-Auswahl
+        self._lvl = None                          # Web: Stufen-Auswahl
         self._themed: list = []                   # Bausteine mit Symbolen
 
         root = QVBoxLayout(self)
@@ -230,6 +232,7 @@ class ScanPanel(QWidget):
         lay.addWidget(card, 1)
 
         if self.category == Category.WEB:
+            lay.addWidget(self._build_web_profile())
             artex = Card(tr("web.artex"))
             text = label(tr("web.artex.tip"), "dim")
             text.setWordWrap(True)
@@ -287,6 +290,55 @@ class ScanPanel(QWidget):
         card.body.addWidget(self._fw_edit)
         card.body.addWidget(btn)
         return card
+
+    def _build_web_profile(self) -> Card:
+        """Zwei Auswahlfelder — Szenario (welche Prüfgruppen) und Stufe (wie intensiv)
+        — plus „anwenden". Setzt die Tool-Auswahl; Intrusives bleibt außen vor."""
+        card = Card(tr("web.profile.title"))
+        card.head.addWidget(HelpButton((
+            tr("web.profile.title"),
+            pick(
+                "Profile wählen passende Prüfungen vor. „Szenario“ bestimmt, WELCHE "
+                "Prüfgruppen infrage kommen (Allgemein, statische Seite, CMS/WordPress, "
+                "API). „Stufe“ bestimmt, WIE intensiv: Schnell = nur passiv/sanft, "
+                "Standard = empfohlene aktive Prüfungen, Gründlich = alle nicht-"
+                "intrusiven. Intrusive Prüfungen (z. B. sqlmap) werden nie automatisch "
+                "gewählt — die tickst du bewusst selbst an. „Profil anwenden“ "
+                "überschreibt die aktuelle Auswahl.",
+                "Profiles preselect suitable checks. The scenario sets WHICH check "
+                "groups apply (general, static site, CMS/WordPress, API). The level "
+                "sets HOW intense: Quick = passive/safe only, Standard = recommended "
+                "active checks, Thorough = all non-intrusive. Intrusive checks (e.g. "
+                "sqlmap) are never auto-selected — you tick those deliberately. "
+                "Apply profile overwrites the current selection."),
+            pick("Webseite", "Website"))))
+        self._scn = Combo(small=True)
+        for key, (de, en), _g in tool_registry.WEB_SCENARIOS:
+            self._scn.addItem(pick(de, en), key)
+        self._lvl = Combo(small=True)
+        for key, (de, en) in tool_registry.WEB_LEVELS:
+            self._lvl.addItem(pick(de, en), key)
+        self._lvl.setCurrentIndex(1)              # „Standard" als sinnvoller Default
+        for lab_key, combo in (("web.profile.scenario", self._scn),
+                               ("web.profile.level", self._lvl)):
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(label(tr(lab_key), "small"))
+            row.addWidget(combo, 1)
+            card.body.addLayout(row)
+        btn = ThemedButton(tr("web.profile.apply"))
+        btn.clicked.connect(self._apply_web_profile)
+        self._themed.append(btn)
+        card.body.addWidget(btn)
+        return card
+
+    @guard
+    def _apply_web_profile(self) -> None:
+        if self._scn is None or self._lvl is None:
+            return
+        ids = tool_registry.web_profile_ids(self._scn.currentData(), self._lvl.currentData())
+        for tid, chk in self._tool_checks.items():
+            chk.setChecked(tid in ids)
 
     @guard
     def refresh_interfaces(self) -> None:

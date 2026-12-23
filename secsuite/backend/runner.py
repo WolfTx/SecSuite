@@ -121,6 +121,7 @@ class StreamRunner(QThread):
     """
     chunk = Signal(str)
     status = Signal(str)
+    reason = Signal(str)      # Denk-Text (reasoning) gebündelt, für die Live-Ansicht
     stat = Signal(dict)       # Live-Messwerte (llama.cpp timings + Wanduhr)
     done = Signal()
     failed = Signal(str)
@@ -133,12 +134,16 @@ class StreamRunner(QThread):
         t0 = time.monotonic()
         ttft = None
         reason_chars = last_reason = 0
+        reason_buf = ""
         last_stat_emit = 0.0
         last_tm: dict | None = None
         try:
             for kind, payload in self._fn(*self._args):
                 now = time.monotonic()
                 if kind == "content":
+                    if reason_buf:          # erst den Rest des Denk-Texts nachreichen
+                        self.reason.emit(reason_buf)
+                        reason_buf = ""
                     if ttft is None:
                         ttft = now - t0
                     self.chunk.emit(payload)
@@ -152,14 +157,20 @@ class StreamRunner(QThread):
                         d["_elapsed"] = now - t0
                         d["_ttft"] = ttft
                         self.stat.emit(d)
-                else:   # reason: Denk-Fortschritt in die Statusleiste
+                else:   # reason: Denk-Text live (gebündelt) + gedrosselter Zähler
                     reason_chars += len(payload)
+                    reason_buf += payload
+                    if len(reason_buf) >= 80:
+                        self.reason.emit(reason_buf)
+                        reason_buf = ""
                     if reason_chars - last_reason >= 200:
                         last_reason = reason_chars
                         self.status.emit(f"KI denkt … ({reason_chars} Zeichen)")
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
             return
+        if reason_buf:                   # letzten Denk-Text-Rest nachreichen
+            self.reason.emit(reason_buf)
         if last_tm is not None:          # finale, exakte Werte nachreichen
             d = dict(last_tm)
             d["_elapsed"] = time.monotonic() - t0

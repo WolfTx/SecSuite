@@ -258,6 +258,26 @@ class MainWindow(QMainWindow):
         self.telem_live.setProperty("chip", True)
         self.telem_live.setVisible(False)
         lay.addWidget(self.telem_live)
+        # Denkprozess (Reasoning) — füllt sich live bei der KI-Auswertung, einklappbar.
+        # Qwen4 „denkt" bei hohem reasoning-effort erst lange; so sieht man, dass etwas
+        # passiert, statt vor einem leeren Log zu warten.
+        self._reason_open = True
+        self._reason_shown = False
+        self.reason_head = ThemedButton("", "spark")
+        self.reason_head.clicked.connect(self._toggle_reason)
+        self.reason_head.setVisible(False)
+        _rh = QHBoxLayout()                    # links ausrichten, nicht über die volle Breite
+        _rh.setContentsMargins(0, 0, 0, 0)
+        _rh.addWidget(self.reason_head)
+        _rh.addStretch(1)
+        lay.addLayout(_rh)
+        self.reason_view = QPlainTextEdit()
+        self.reason_view.setReadOnly(True)
+        self.reason_view.setProperty("mono", True)
+        self.reason_view.setProperty("role", "dim")
+        self.reason_view.setMaximumHeight(150)
+        self.reason_view.setVisible(False)
+        lay.addWidget(self.reason_view)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setProperty("mono", True)
@@ -310,6 +330,47 @@ class MainWindow(QMainWindow):
         c.insertText(text)
         self.log.setTextCursor(c)
         self.log.ensureCursorVisible()
+
+    # --------------------------------------------------------- Denkprozess (live) ----
+    def _reason_reset(self) -> None:
+        """Vor einer KI-Auswertung: Denk-Ansicht leeren und verstecken (sie taucht
+        erst auf, wenn wirklich Denk-Token kommen — Modelle ohne Reasoning zeigen sie
+        gar nicht)."""
+        self.reason_view.clear()
+        self._reason_open = True
+        self._reason_shown = False
+        self.reason_view.setVisible(False)
+        self.reason_head.setVisible(False)
+
+    @guard
+    def _toggle_reason(self) -> None:
+        self._reason_open = not self._reason_open
+        self.reason_view.setVisible(self._reason_open)
+        self.reason_head.setText(("▾ " if self._reason_open else "▸ ") + tr("reason.header"))
+
+    def _append_reason(self, text: str) -> None:
+        if not self._reason_shown:                    # erster Denk-Token -> einblenden
+            self._reason_shown = True
+            self.reason_head.setVisible(True)
+            self.reason_view.setVisible(True)
+            self._reason_open = True
+            self.reason_head.setText("▾ " + tr("reason.header"))
+        c = self.reason_view.textCursor()
+        c.movePosition(QTextCursor.End)
+        c.insertText(text)
+        self.reason_view.setTextCursor(c)
+        self.reason_view.ensureCursorVisible()
+
+    def _reason_done(self) -> None:
+        """Nach der Auswertung den Denk-Text einklappen (bleibt per Kopf abrufbar);
+        kam gar kein Denk-Text, ganz ausblenden."""
+        if self.reason_view.toPlainText().strip():
+            self._reason_open = False
+            self.reason_view.setVisible(False)
+            self.reason_head.setText("▸ " + tr("reason.header"))
+        else:
+            self.reason_head.setVisible(False)
+            self.reason_view.setVisible(False)
 
     @guard
     def _save_log(self) -> None:
@@ -539,12 +600,15 @@ class MainWindow(QMainWindow):
         # genau das „hat nie geklappt"-Gefühl. Denk-Fortschritt in die Statusleiste,
         # die Antwort live in den Log.
         self._telem_reset(model_name)
+        self._reason_reset()
         sr = StreamRunner(ai_analysis.analyze_stream, payload, model_name, context, endpoint)
         sr.status.connect(self.statusBar().showMessage)
+        sr.reason.connect(self._append_reason)
         sr.chunk.connect(self._append_inline)
         sr.stat.connect(self._telem_update)
+        sr.done.connect(self._reason_done)
         sr.done.connect(lambda: (self._append("\n"), self.statusBar().showMessage(tr("status.done"))))
-        sr.failed.connect(lambda e: self._append(f"\n[KI-Fehler] {e}"))
+        sr.failed.connect(lambda e: (self._append(f"\n[KI-Fehler] {e}"), self._reason_done()))
         self._track(sr)
         sr.start()
 
@@ -822,7 +886,7 @@ class MainWindow(QMainWindow):
         self._settings.set_dark(dark)
         apply_theme(QApplication.instance(), dark)
         for w in (self.side, self.bar, *self._panels, self.btn_cancel, self.btn_save,
-                  self.btn_log_analyze):
+                  self.btn_log_analyze, self.reason_head):
             w.restyle()
 
     @guard
