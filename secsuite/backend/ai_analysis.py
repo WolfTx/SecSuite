@@ -113,6 +113,12 @@ def _stream(messages: list[dict], model_name: str, endpoint: str | None,
     with requests.post(f"{base}/chat/completions", json=payload,
                        stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
+        # llama.cpp sendet den SSE-Stream als `text/event-stream` OHNE charset.
+        # requests nimmt für `text/*` ohne charset ISO-8859-1 an (HTTP-Default),
+        # sodass `decode_unicode=True` die UTF-8-Bytes als Latin-1 liest und deutsche
+        # Umlaute zu Mojibake macht (ü -> Ã¼, ä -> Ã¤, ß -> Ã). Darum UTF-8 erzwingen;
+        # der inkrementelle Decoder fängt über Chunkgrenzen geteilte Mehrbyte-Zeichen ab.
+        resp.encoding = "utf-8"
         for raw in resp.iter_lines(decode_unicode=True):
             if not raw or not raw.startswith("data:"):
                 continue
