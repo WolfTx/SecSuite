@@ -119,6 +119,7 @@ def main() -> int:
         print("\n", "=" * 60, "\nFIRMWARE:", fw, "\n", "=" * 60)
         f1 = run_tool("fw-file", outdir, firmware=str(fw))
         f2 = run_tool("fw-binwalk", outdir, firmware=str(fw))
+        f3 = run_tool("fw-binwalk-extract", outdir, firmware=str(fw))
 
         print("\n", "=" * 60, "\nBEFUND-CHECK\n", "=" * 60)
         check("whatweb: alter Apache-Banner (2.2.14)", "2.2.14" in w1 or "Apache" in w1)
@@ -128,6 +129,8 @@ def main() -> int:
         check("fw-file: Ausgabe", "firmware.bin" in f1 or "data" in f1)
         check("fw-binwalk: gzip erkannt", "gzip" in f2.lower())
         check("fw-binwalk: PEM-Key erkannt", "private key" in f2.lower() or "pem" in f2.lower())
+        check("fw-binwalk-extract: laeuft (kein run-as/ModuleException)",
+              "moduleexception" not in f3.lower() and "--run-as" not in f3.lower())
     finally:
         subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
         # Gegenprobe: Container weg

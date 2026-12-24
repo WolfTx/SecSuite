@@ -284,10 +284,9 @@ WEB: list[Tool] = [
       ["wpscan", "--url", "{target}", "--no-banner", "--format", "cli-no-color"],
       de="WordPress-Enumeration: Plugins, Themes, Nutzer, bekannte Lücken.",
       en="WordPress enumeration."),
-    T("web-droopescan", "droopescan (Drupal/SilverStripe)", Category.WEB, "CMS", "droopescan",
-      Intensity.ACTIVE, [NEED_URL],
-      ["droopescan", "scan", "drupal", "-u", "{target}"],
-      de="CMS-Enumeration für Drupal u. a.", en="CMS enumeration for Drupal etc."),
+    # web-droopescan entfernt (24.12.): in der Toolbox tot — Python 3.14 entfernte das
+    # Modul 'imp', das droopescans 'cement'-Abhaengigkeit importiert. Wieder aufnehmen,
+    # sobald das Image ein lauffaehiges droopescan enthaelt.
 
     T("web-dalfox", "dalfox (XSS)", Category.WEB, "Injection", "dalfox",
       Intensity.ACTIVE, [NEED_URL],
@@ -381,12 +380,12 @@ FW: list[Tool] = [
       en="Entropy curve — shows encrypted/compressed regions."),
     T("fw-binwalk-extract", "binwalk Extraktion", Category.FIRMWARE, "Extraktion", "binwalk",
       Intensity.SAFE, [NEED_FIRMWARE],
-      ["binwalk", "-e", "--directory", "/out", "{firmware}"],
+      ["binwalk", "-e", "--run-as=root", "--directory", "/out", "{firmware}"],
       de="Extrahiert erkannte Bestandteile nach /out.",
       en="Extracts detected parts to /out.", default_enabled=True),
     T("fw-unblob", "unblob (Extraktion)", Category.FIRMWARE, "Extraktion", "unblob",
       Intensity.SAFE, [NEED_FIRMWARE],
-      ["unblob", "-o", "/out", "{firmware}"],
+      ["unblob", "--extract-dir", "/out", "{firmware}"],
       de="Moderner, rekursiver Extraktor (viele Formate).",
       en="Modern recursive extractor (many formats)."),
     T("fw-strings", "strings (lesbare Texte)", Category.FIRMWARE, "Analyse", "strings",
@@ -397,7 +396,7 @@ FW: list[Tool] = [
     T("fw-fsaudit", "Dateisystem-Audit (nach Extraktion)", Category.FIRMWARE, "Analyse", "bash",
       Intensity.SAFE, [NEED_FIRMWARE],
       ["bash", "-lc",
-       "binwalk -e --directory /out {firmware} >/dev/null 2>&1; d=$(ls -d /out/_* 2>/dev/null | head -1); "
+       "binwalk -e --run-as=root --directory /out {firmware} >/dev/null 2>&1; d=$(ls -d /out/_* 2>/dev/null | head -1); "
        "[ -z \"$d\" ] && { echo 'Keine Extraktion gefunden'; exit 0; }; "
        "echo '== Passwort-/Account-Dateien =='; find \"$d\" -type f \\( -name 'shadow*' -o -name 'passwd*' -o -name '*.htpasswd' \\) -exec ls -l {} \\; 2>/dev/null; "
        "echo '== Private Schluessel / Zertifikate =='; grep -rslE 'BEGIN ([A-Z ]+)?PRIVATE KEY|BEGIN CERTIFICATE' \"$d\" 2>/dev/null | head -50; "
@@ -408,19 +407,19 @@ FW: list[Tool] = [
     T("fw-checksec", "checksec (Binär-Härtung)", Category.FIRMWARE, "Binär", "checksec",
       Intensity.SAFE, [NEED_FIRMWARE],
       ["bash", "-lc",
-       "binwalk -e --directory /out {firmware} >/dev/null 2>&1; "
+       "binwalk -e --run-as=root --directory /out {firmware} >/dev/null 2>&1; "
        "find /out -type f 2>/dev/null | while read f; do file \"$f\" | grep -q ELF && checksec --file=\"$f\" 2>/dev/null; done | head -200 || echo 'keine ELF-Dateien'"],
       de="Prüft ELF-Schutzmechanismen (NX, PIE, RELRO, Canary) extrahierter Binaries.",
       en="Checks ELF hardening (NX, PIE, RELRO, canary)."),
     T("fw-cvebintool", "cve-bin-tool (bekannte CVEs)", Category.FIRMWARE, "CVE", "cve-bin-tool",
       Intensity.SAFE, [NEED_FIRMWARE, NEED_INTERNET],
-      ["cve-bin-tool", "--quiet", "{firmware}"],
+      ["cve-bin-tool", "--quiet", "--offline", "{firmware}"],
       de="Sucht Komponenten mit bekannten CVEs (openssl, busybox, zlib …).",
       en="Finds components with known CVEs."),
     T("fw-trufflehog", "trufflehog (Secrets)", Category.FIRMWARE, "Secrets", "trufflehog",
       Intensity.SAFE, [NEED_FIRMWARE],
       ["bash", "-lc",
-       "binwalk -e --directory /out {firmware} >/dev/null 2>&1; trufflehog filesystem /out --no-update 2>/dev/null | head -200 || echo 'nichts gefunden'"],
+       "binwalk -e --run-as=root --directory /out {firmware} >/dev/null 2>&1; trufflehog filesystem /out --no-update 2>/dev/null | head -200 || echo 'nichts gefunden'"],
       de="Sucht Zugangsdaten/Keys im extrahierten Dateisystem.",
       en="Searches for credentials/keys in the extracted filesystem."),
     T("fw-emba", "EMBA (Gesamtanalyse)", Category.FIRMWARE, "Gesamtanalyse", "emba",

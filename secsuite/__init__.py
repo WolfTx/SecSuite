@@ -9,5 +9,5 @@ from __future__ import annotations
 
 from .config import branding as _branding
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 __app_name__ = _branding()["app_name"]
