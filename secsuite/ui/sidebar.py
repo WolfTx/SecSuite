@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __app_name__
-from ..backend import gufo_backend, strix_backend
+from ..backend import gufo_backend, skills_backend, strix_backend
 from ..config import logo_path
 from ..i18n import get_language, tr
 from ..theme import tok
@@ -63,12 +63,20 @@ class Sidebar(QFrame):
         self._pages = QButtonGroup(self)
         self._pages.setExclusive(True)
         self._nav: list[tuple[NavButton, str]] = []
+        self._nav_skills: NavButton | None = None
         for i, (key, ic) in enumerate((("tab.net", "net"), ("tab.web", "web"),
-                                       ("tab.fw", "chip"), ("tab.results", "log"))):
+                                       ("tab.fw", "chip"), ("tab.skills", "spark"),
+                                       ("tab.results", "log"))):
             b = NavButton(tr(key), ic, checkable=True)
             self._pages.addButton(b, i)
             self._nav.append((b, key))
+            if key == "tab.skills":
+                self._nav_skills = b
+                b.setToolTip(tr("page.skills"))
             v.addWidget(b)
+        # Skills nur anbieten, wenn strix (die Skill-Quelle) gefunden wurde.
+        if self._nav_skills is not None:
+            self._nav_skills.setVisible(skills_backend.available())
         self._pages.button(0).setChecked(True)
         self._pages.idClicked.connect(self.pageRequested)
 

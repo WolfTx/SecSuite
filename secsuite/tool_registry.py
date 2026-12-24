@@ -241,7 +241,7 @@ WEB: list[Tool] = [
       en="TLS/cert/cipher check of the site.", default_enabled=True),
     T("web-sslyze", "sslyze (TLS-Analyse)", Category.WEB, "SSL/TLS", "sslyze",
       Intensity.SAFE, [NEED_URL],
-      ["sslyze", "{target}"],
+      ["sslyze", "{target_hostport}"],
       de="Schnelle, detaillierte TLS-Konfigurationsanalyse.",
       en="Fast, detailed TLS configuration analysis."),
 
@@ -309,13 +309,14 @@ WEB: list[Tool] = [
 
     T("web-subfinder", "subfinder (Subdomains, passiv)", Category.WEB, "DNS/Recon", "subfinder",
       Intensity.PASSIVE, [NEED_URL, NEED_INTERNET],
-      ["subfinder", "-d", "{target}", "-silent"],
-      de="Passive Subdomain-Suche (OSINT-Quellen). Ziel = Domain.",
-      en="Passive subdomain discovery. Target = domain."),
+      ["subfinder", "-d", "{target_host}", "-silent"],
+      de="Passive Subdomain-Suche (OSINT-Quellen). Bekommt den Host aus der Ziel-URL.",
+      en="Passive subdomain discovery. Takes the host from the target URL."),
     T("web-dnsx", "dnsx (DNS-Auflösung)", Category.WEB, "DNS/Recon", "dnsx",
       Intensity.PASSIVE, [NEED_URL, NEED_INTERNET],
-      ["dnsx", "-d", "{target}", "-silent"],
-      de="DNS-Abfragen/Brute (A, AAAA, CNAME …).", en="DNS queries/brute."),
+      ["bash", "-lc", "echo {target_host} | dnsx -a -aaaa -cname -ns -mx -txt -resp -silent"],
+      de="Löst die DNS-Records des Hosts auf (A, AAAA, CNAME, NS, MX, TXT).",
+      en="Resolves the host's DNS records (A, AAAA, CNAME, NS, MX, TXT)."),
 ]
 
 # ------------------------------------------------- Web-Profile (Szenario × Stufe) ----

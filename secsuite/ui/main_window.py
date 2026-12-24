@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from .. import __app_name__, __version__
 from ..backend import (
     ai_analysis, artex_backend, authz, gufo_backend, ki_backend, parsers,
-    strix_backend, system_info, updates,
+    skills_backend, strix_backend, system_info, updates,
 )
 from ..backend.runner import CallRunner as _Worker, ProcRunner, ScanRunner, StreamRunner
 from .toolbox_dialog import ToolboxDialog
@@ -35,13 +35,16 @@ from ..theme import apply_theme
 from .model_bar import ModelBar
 from .safety import guard
 from .scan_panel import ScanPanel
+from .skills_panel import SkillsPanel
 from .sidebar import Sidebar
 from .widgets import ThemedButton, label
 
-PAGE_RESULTS = 3
+PAGE_SKILLS = 3
+PAGE_RESULTS = 4
 # (Titel, Untertitel) je Bereich, Reihenfolge wie in der Seitenleiste
 _PAGES = (("tab.net", "page.net"), ("tab.web", "page.web"),
-          ("tab.fw", "page.fw"), ("tab.results", "page.results"))
+          ("tab.fw", "page.fw"), ("tab.skills", "page.skills"),
+          ("tab.results", "page.results"))
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -183,7 +186,10 @@ class MainWindow(QMainWindow):
             p.analyzeRequested.connect(self._on_analyze)
             self.pages.addWidget(p)
         self.panel_web.artexRunRequested.connect(self._on_artex_web_run)
-        self.pages.addWidget(self._build_results())
+        self.panel_skills = SkillsPanel()                 # Seite 3: strix-Skills via KI
+        self.panel_skills.runRequested.connect(self._on_skill_run)
+        self.pages.addWidget(self.panel_skills)
+        self.pages.addWidget(self._build_results())       # Seite 4
         main.addWidget(self.pages, 1)
         outer.addLayout(main, 1)
 
@@ -612,6 +618,59 @@ class MainWindow(QMainWindow):
         self._track(sr)
         sr.start()
 
+    @guard
+    def _on_skill_run(self) -> None:
+        """Ein strix-Skill-Playbook über die lokale Engine auf das Ziel anwenden —
+        ohne das strix-Framework (wie die Web-KI-Auswertung, nur mit strix-Wissen
+        als Anleitung). Streamt wie :meth:`_on_analyze` in den Log."""
+        if self._strix_running():
+            # Der Router hält nur ein Modell — eine KI-Anwendung mit anderem Profil
+            # würde strix das Modell wegnehmen.
+            QMessageBox.information(self, __app_name__, tr("busy.strix.analyze"))
+            return
+        ids, target, ctx, err = self.panel_skills.collect()
+        if err:
+            QMessageBox.warning(self, __app_name__, err)
+            return
+        if not self._engine_running():
+            QMessageBox.warning(self, __app_name__,
+                                f"Die Engine ({self._engine}) läuft nicht. Bitte links unten starten.")
+            return
+        names, bodies = [], []
+        for sid in ids:
+            body = skills_backend.load_body(sid)
+            if not body:
+                continue
+            sk = skills_backend.find(sid)
+            nm = sk.name if sk else sid
+            names.append(nm)
+            bodies.append(f"## {nm}\n\n{body}")
+        if not bodies:
+            QMessageBox.warning(self, __app_name__, tr("skills.need.skill"))
+            return
+        task = (f"Ziel: {target}\n\n" if target else "")
+        if ctx:
+            task += f"Vorhandene Ausgaben / Kontext:\n{ctx}"
+        task = task.strip() or target
+        model_name, endpoint = self._active_model_endpoint()
+        self._goto(PAGE_RESULTS)
+        self._append(f"\n----- {tr('skills.header.run')} ({', '.join(names)}) — "
+                     f"{self._engine}: {model_name} -----\n")
+        self.statusBar().showMessage("KI denkt …")
+        self._telem_reset(model_name)
+        self._reason_reset()
+        sr = StreamRunner(ai_analysis.advise_stream, ", ".join(names),
+                          "\n\n---\n\n".join(bodies), task, model_name, endpoint)
+        sr.status.connect(self.statusBar().showMessage)
+        sr.reason.connect(self._append_reason)
+        sr.chunk.connect(self._append_inline)
+        sr.stat.connect(self._telem_update)
+        sr.done.connect(self._reason_done)
+        sr.done.connect(lambda: (self._append("\n"), self.statusBar().showMessage(tr("status.done"))))
+        sr.failed.connect(lambda e: (self._append(f"\n[KI-Fehler] {e}"), self._reason_done()))
+        self._track(sr)
+        sr.start()
+
     # ---------------------------------------------------------------- Modell/ARTEX ----
     @guard
     def _on_engine_changed(self, engine: str) -> None:
@@ -885,8 +944,8 @@ class MainWindow(QMainWindow):
         dark = not self._settings.dark()
         self._settings.set_dark(dark)
         apply_theme(QApplication.instance(), dark)
-        for w in (self.side, self.bar, *self._panels, self.btn_cancel, self.btn_save,
-                  self.btn_log_analyze, self.reason_head):
+        for w in (self.side, self.bar, *self._panels, self.panel_skills,
+                  self.btn_cancel, self.btn_save, self.btn_log_analyze, self.reason_head):
             w.restyle()
 
     @guard

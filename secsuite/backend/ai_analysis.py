@@ -27,6 +27,24 @@ SYSTEM_PROMPT_DE = (
 # es dämpft nur die Symptome, wenn doch das unzensierte Modell läuft.
 _SAMPLING = {"top_p": 0.9, "repeat_penalty": 1.1}
 
+# Für den Skill-Advisor: ein strix-Skill-Playbook (ohne das strix-Framework) auf ein
+# Ziel anwenden und einen konkreten Prüfplan erzeugen — nicht Werkzeug-Ausgaben
+# zusammenfassen.
+SYSTEM_PROMPT_SKILL_DE = (
+    "Du bist ein erfahrener Penetrationstester. Dir wird ein Methodik- oder "
+    "Technik-Playbook (ein „Skill“ aus dem strix-Projekt) und ein konkretes Ziel "
+    "vorgelegt. Wende das Playbook auf das Ziel an und erstelle einen konkreten, "
+    "priorisierten Prüfplan: welche Schritte in welcher Reihenfolge, welche "
+    "Werkzeuge und Payloads, worauf zu achten ist und welche Belege zu sichern "
+    "sind. Liegen Scan- oder Werkzeug-Ausgaben bei, beziehe sie ein — was bestätigt "
+    "oder widerlegt das Playbook, was ist der nächste Schritt. Trenne Gesichertes "
+    "von Vermutung und nenne betroffene Hosts, URLs oder Pfade. Weise dort auf "
+    "Autorisierungs- und Rechtsgrenzen hin, wo aktive Tests nötig würden. "
+    "Antworte AUSSCHLIESSLICH auf Deutsch und verwende KEINE chinesischen, "
+    "japanischen oder koreanischen Schriftzeichen. Nutze korrekte deutsche Umlaute "
+    "(ä, ö, ü, ß)."
+)
+
 
 def _messages(tool_output: str, context: str) -> list[dict]:
     content = tool_output
@@ -71,13 +89,21 @@ def analyze_stream(tool_output: str, model_name: str, context: str = "",
     bevor Antworttext kommt; ohne Stream wirkt die GUI dann minutenlang eingefroren).
     ``max_tokens`` deckelt die Erzeugung (Denken + Antwort) als Durchgeh-Schutz.
     """
+    return _stream(_messages(tool_output, context), model_name, endpoint,
+                   timeout, max_tokens)
+
+
+def _stream(messages: list[dict], model_name: str, endpoint: str | None,
+            timeout: int, max_tokens: int):
+    """Gemeinsamer Streaming-Kern: schickt ``messages`` und liefert ``(kind, text)``-
+    Paare (``"reason"`` / ``"content"`` / ``"stat"``)."""
     import json
     import requests
 
     base = endpoint or KI_ENDPOINT
     payload = {
         "model": model_name,
-        "messages": _messages(tool_output, context),
+        "messages": messages,
         "temperature": 0.3,
         "max_tokens": max_tokens,
         "stream": True,
@@ -105,3 +131,42 @@ def analyze_stream(tool_output: str, model_name: str, context: str = "",
             tm = obj.get("timings")
             if tm:
                 yield ("stat", tm)
+
+
+def _advisor_messages(skill_name: str, skill_body: str, task: str) -> list[dict]:
+    body = skill_body
+    if len(body) > 80_000:              # sehr lange Playbooks beschneiden
+        body = body[:80_000] + "\n…[gekürzt]…"
+    user = (f"# Skill(s): {skill_name}\n\n{body}\n\n"
+            f"---\n\n# Ziel / Aufgabe\n\n{task}")
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT_SKILL_DE},
+        {"role": "user", "content": user},
+    ]
+
+
+def advise_stream(skill_name: str, skill_body: str, task: str, model_name: str,
+                  endpoint: str | None = None, *, timeout: int = 900,
+                  max_tokens: int = 16000):
+    """Wendet ein strix-Skill-Playbook (ohne das strix-Framework) über die lokale
+    Engine auf ein Ziel an und streamt wie :func:`analyze_stream`."""
+    return _stream(_advisor_messages(skill_name, skill_body, task), model_name,
+                   endpoint, timeout, max_tokens)
+
+
+def advise(skill_name: str, skill_body: str, task: str, model_name: str,
+           endpoint: str | None = None, *, timeout: int = 600) -> str:
+    """Nicht-gestreamte Variante von :func:`advise_stream` (für Tests/Skripte)."""
+    import requests
+
+    base = endpoint or KI_ENDPOINT
+    payload = {
+        "model": model_name,
+        "messages": _advisor_messages(skill_name, skill_body, task),
+        "temperature": 0.3,
+        "stream": False,
+        **_SAMPLING,
+    }
+    resp = requests.post(f"{base}/chat/completions", json=payload, timeout=timeout)
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
