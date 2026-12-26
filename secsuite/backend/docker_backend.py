@@ -13,6 +13,7 @@ Platzhalter im Tool-`command` werden vom Runner ersetzt; hier wird nur das
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -38,11 +39,20 @@ EMBA_IMAGE = "embeddedanalyzer/emba:latest"
 # der eigentliche EMBA-Code wird als geklontes Repo nach /emba eingehängt.
 EMBA_REPO = str(TOOLBOX_DIR / "emba-src")
 
+# Xalgorix (xalgord/xalgorix): KI-Web-Pentest-Agent, eigenes privilegiertes Image, das
+# self-contained läuft (Agent + alle Werkzeuge stecken im Image). GEPINNT — der Tag wird
+# täglich neu vergeben, und das Selbst-Update wird im Lauf hart abgeschaltet (siehe
+# xalgorix_backend). Für einen Versionssprung diesen Tag bewusst anheben; Digest im
+# Protokoll (xalgorix-…-2026-12-26). Stand 26.12.2026: 4.6.253.
+XALGORIX_IMAGE = "xalgord/xalgorix:4.6.253"
+
 SIDECARS = [
     {"key": "zap", "image": ZAP_IMAGE, "label": "OWASP ZAP (Web-DAST)",
      "verify": ["zap-baseline.py", "-h"]},
     {"key": "emba", "image": EMBA_IMAGE, "label": "EMBA (Firmware-Gesamtanalyse)",
      "verify": ["emba", "-h"]},
+    {"key": "xalgorix", "image": XALGORIX_IMAGE, "label": "Xalgorix (KI-Web-Pentest)",
+     "verify": ["--version"]},
 ]
 
 
@@ -194,12 +204,26 @@ def verify_sidecar(key: str) -> tuple[bool, str]:
             return False, f"EMBA-Repo fehlt: {EMBA_REPO}"
         argv = ["docker", "run", "--rm", "-v", f"{EMBA_REPO}:/emba:ro",
                 "--entrypoint", "/emba/emba", sc["image"], "-h"]
+    elif key == "xalgorix":
+        # Selbst-Update beim Verify unterbinden (sonst zöge das Binary ggf. eine neue
+        # Version). Der Entrypoint reicht --version an das Binary durch.
+        argv = ["docker", "run", "--rm", "-e", "XALGORIX_NO_AUTO_UPDATE=1",
+                sc["image"], *sc["verify"]]
     else:
         argv = ["docker", "run", "--rm", sc["image"], *sc["verify"]]
     try:
         out = subprocess.run(argv, capture_output=True, text=True, timeout=120)
         ok = out.returncode == 0
         txt = (out.stdout or out.stderr or "").strip().splitlines()
+        if key == "xalgorix":
+            # Der Entrypoint druckt vor der Version einen Hinweisblock (einmalige
+            # Dashboard-Zugangsdaten + Rahmenzeilen „===="). Die eigentliche Versionszeile
+            # robust herausziehen: erste Zeile mit einer Versionsnummer (z. B. „v4.6.253"),
+            # Rahmen-/Leerzeilen übersprungen — sonst zeigte der Verify-Knopf die „===="-Zeile.
+            ver = next((ln.strip() for ln in txt
+                        if re.search(r"\d+\.\d+", ln) and set(ln.strip()) - set("= ")), "")
+            if ver:
+                return ok, ver
         return ok, (txt[0] if txt else f"rc={out.returncode}")
     except Exception as exc:  # noqa: BLE001
         return False, str(exc)

@@ -139,6 +139,31 @@ Authorized targets only — the GUI asks for permission first. The options in th
 - **Turn limit** — maximum number of agent steps. Keep it low for a first run with a
   local model (e.g. 40) so it does not run away. 0 = strix default (500).
 
+## Xalgorix (AI web pentest)
+
+**Xalgorix** (xalgord/xalgorix) is an LLM agent that tests a web app or API on its own
+across a 22-phase methodology and attacks it actively; a **separate verifier** (phase 20)
+re-exploits every finding before it is reported, so the report carries proof. It uses the
+**ki** router as its language model and runs in its own **privileged** container with host
+networking, so no second model runtime starts. Authorized targets only — the GUI asks for
+permission first. The image is large and pinned; pull it in **Toolbox** or with
+`setup/update.sh apply xalgorix`, and the sidebar button appears once it is present. The
+options in the dialog:
+
+- **Target** — a web URL or an API.
+- **Xalgorix profile (ki)** — which ki profile Xalgorix uses as its language model. Like
+  strix it needs a profile with a large **single** context, not the ARTEX profiles that
+  are split across many slots.
+- **Allow local/private targets** — Xalgorix refuses loopback and private addresses by
+  default; switch this on for your own test containers, and leave it off for internet
+  targets.
+- **Blind-vuln check (OOB)** — out-of-band verification via the public Interactsh server
+  (reveals SSRF and blind injection). On by default; turn it off for sensitive targets so
+  that no target-specific callbacks reach a third-party server.
+
+A full scan always runs the verifier (there is no separate switch). Output lands under
+`~/SecSuite-Ergebnisse/<timestamp>-xalgorix/`.
+
 ## Toolbox
 
 Manages the Docker image with the actual tools (nmap, nuclei, …). Here you check the

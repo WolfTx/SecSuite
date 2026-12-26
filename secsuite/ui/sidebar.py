@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __app_name__
-from ..backend import gufo_backend, skills_backend, strix_backend
+from ..backend import gufo_backend, skills_backend, strix_backend, xalgorix_backend
+from ..backend.runner import CallRunner
 from ..config import logo_path
 from ..i18n import get_language, tr
 from ..theme import tok
@@ -40,6 +41,7 @@ class Sidebar(QFrame):
     artexStop = Signal()
     artexOpen = Signal()
     strixRequested = Signal()
+    xalgorixRequested = Signal()
     toolboxRequested = Signal()
     updatesRequested = Signal()
     helpRequested = Signal()
@@ -99,19 +101,44 @@ class Sidebar(QFrame):
         self.btn_strix.setToolTip(tr("bar.strix.tip"))
         self.btn_strix.clicked.connect(self.strixRequested)
         self.btn_strix.setVisible(strix_backend.available())
+        self.btn_xalgorix = NavButton(tr("bar.xalgorix"), "shield")
+        self.btn_xalgorix.setToolTip(tr("bar.xalgorix.tip"))
+        self.btn_xalgorix.clicked.connect(self.xalgorixRequested)
+        # available() ruft `docker images` auf — nicht synchron auf dem GUI-Thread (ein
+        # langsamer dockerd fröre sonst den Start ein, und der Knopf bliebe nach einem
+        # Image-Pull bis zum Neustart verborgen). Knopf zunächst aus, Probe im Hintergrund.
+        self.btn_xalgorix.setVisible(False)
+        self._xalgorix_probe: CallRunner | None = None
         self.btn_toolbox = NavButton(tr("bar.toolbox"), "box")
         self.btn_toolbox.clicked.connect(self.toolboxRequested)
         self.btn_updates = NavButton(tr("bar.updates"), "update")
         self.btn_updates.clicked.connect(self.updatesRequested)
         self._nav += [(self.btn_artex, "nav.artex"), (self.btn_strix, "bar.strix"),
+                      (self.btn_xalgorix, "bar.xalgorix"),
                       (self.btn_toolbox, "bar.toolbox"), (self.btn_updates, "bar.updates")]
-        for b in (self.btn_artex, self.btn_strix, self.btn_toolbox, self.btn_updates):
+        for b in (self.btn_artex, self.btn_strix, self.btn_xalgorix,
+                  self.btn_toolbox, self.btn_updates):
             v.addWidget(b)
 
         v.addStretch(1)
         v.addLayout(self._build_view())
         v.addSpacing(8)
         v.addWidget(self._build_engine())
+        self.refresh_xalgorix()
+
+    def refresh_xalgorix(self) -> None:
+        """Xalgorix-Verfügbarkeit (docker + Image) im Hintergrund prüfen und den Knopf
+        danach ein-/ausblenden. Im Hintergrund, damit ein langsamer/wedged dockerd den
+        GUI-Thread nicht blockiert; erneut aufrufbar (z. B. nach einem Image-Pull im
+        Toolbox-Dialog), damit der Knopf ohne Neustart erscheint."""
+        if self._xalgorix_probe is not None and self._xalgorix_probe.isRunning():
+            return
+        r = CallRunner(xalgorix_backend.available, parent=self)
+        r.done.connect(lambda res: self.btn_xalgorix.setVisible(bool(res and res[0])))
+        r.finished.connect(lambda: setattr(self, "_xalgorix_probe", None))
+        r.finished.connect(r.deleteLater)
+        self._xalgorix_probe = r
+        r.start()
 
     # ---------------------------------------------------------------- Aufbau ----
     def _build_brand(self) -> QHBoxLayout:
@@ -289,6 +316,7 @@ class Sidebar(QFrame):
         for act, key in self._artex_actions:
             act.setText(tr(key))
         self.btn_strix.setToolTip(tr("bar.strix.tip"))
+        self.btn_xalgorix.setToolTip(tr("bar.xalgorix.tip"))
         self.btn_theme.set_tip(tr("view.theme"))
         self.btn_scale.set_tip(tr("view.scale"))
         self.btn_help.set_tip(tr("help.docs.tip"))

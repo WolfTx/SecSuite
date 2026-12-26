@@ -150,6 +150,32 @@ ab. Die Optionen im Dialog:
   lokalen Modell niedrig halten (z. B. 40), damit er nicht ausufert. 0 = strix-Standard
   (500).
 
+## Xalgorix (KI-Web-Pentest)
+
+**Xalgorix** (xalgord/xalgorix) ist ein LLM-Agent, der eine Web-App oder API
+selbstständig über eine 22-Phasen-Methodik prüft und aktiv angreift; ein **separater
+Verifier** (Phase 20) belegt jeden Fund durch erneutes Ausnutzen, bevor er gemeldet wird
+— der Bericht trägt also Belege. Er nutzt den **ki**-Router als Sprachmodell und läuft in
+einem eigenen **privilegierten** Container mit Host-Netz, es startet also kein zweites
+Modell-Runtime. Nur gegen eigene oder ausdrücklich freigegebene Ziele — die GUI fragt
+vorher die Freigabe ab. Das Image ist groß und gepinnt; hole es unter **Toolbox** oder mit
+`setup/update.sh apply xalgorix`, der Knopf in der Seitenleiste erscheint, sobald es da
+ist. Die Optionen im Dialog:
+
+- **Ziel** — eine Web-URL oder eine API.
+- **Xalgorix-Profil (ki)** — welches ki-Profil Xalgorix als Sprachmodell nutzt. Wie strix
+  braucht es ein Profil mit großem **Einzel**-Kontext, nicht die auf viele Slots geteilten
+  ARTEX-Profile.
+- **Lokale/private Ziele erlauben** — Xalgorix verweigert standardmäßig Loopback und
+  private Adressen; für eigene Testcontainer einschalten, für Ziele im Internet aus
+  lassen.
+- **Blind-Vuln-Prüfung (OOB)** — Out-of-band-Verifizierung über den öffentlichen
+  Interactsh-Server (deckt SSRF und blinde Injektion auf). Standardmäßig an; für sensible
+  Ziele abschalten, dann gehen keine zielbezogenen Callbacks an einen Dritt-Server.
+
+Ein vollständiger Scan fährt immer den Verifier (kein eigener Schalter). Die Ausgabe
+landet unter `~/SecSuite-Ergebnisse/<Zeitstempel>-xalgorix/`.
+
 ## Toolbox
 
 Verwaltet das Docker-Image mit den eigentlichen Werkzeugen (nmap, nuclei, …). Hier

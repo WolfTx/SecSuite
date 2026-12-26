@@ -8,7 +8,7 @@
 #   setup/update.sh check           Status aller Komponenten (mit Netzabfrage)
 #   setup/update.sh check --local   Status nur lokal (keine Netzabfrage)
 #   setup/update.sh apply <key>     Eine Komponente aktualisieren/neu bauen
-#       keys: secsuite emba toolbox zap emba-image pydeps artex
+#       keys: secsuite emba toolbox zap emba-image xalgorix pydeps artex
 #       (ki/gufo/strix werden in local-AI verwaltet — hier bewusst NICHT.)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,6 +22,7 @@ have(){ command -v "$1" >/dev/null 2>&1; }
 # Muss zu secsuite/backend/docker_backend.py passen.
 ZAP_IMAGE="ghcr.io/zaproxy/zaproxy:stable"
 EMBA_IMAGE="embeddedanalyzer/emba:latest"
+XALGORIX_IMAGE="xalgord/xalgorix:4.6.253"   # gepinnt — muss zu docker_backend.py passen
 
 # Python für die (strukturierte) Prüfung: bevorzugt die venv des Projekts.
 PY=""
@@ -64,6 +65,11 @@ apply_one(){
       echo "== docker pull $EMBA_IMAGE =="
       have docker || { echo "docker?"; return 1; }
       docker pull "$EMBA_IMAGE" ;;
+    xalgorix)
+      echo "== docker pull $XALGORIX_IMAGE (gepinnt) =="
+      echo "$(m 'Hinweis: bleibt am gepinnten Tag. Für einen Versionssprung XALGORIX_IMAGE in docker_backend.py (und hier) anheben.' 'Note: stays at the pinned tag. To jump versions, raise XALGORIX_IMAGE in docker_backend.py (and here).')"
+      have docker || { echo "docker?"; return 1; }
+      docker pull "$XALGORIX_IMAGE" ;;
     pydeps)
       [ -x "$ROOT/.venv/bin/python" ] || { echo "$(m '.venv fehlt — erst den Installer laufen.' '.venv missing — run the installer first.')"; return 1; }
       echo "== pip install -U -r requirements.txt =="
@@ -87,7 +93,7 @@ menu(){
     echo
     do_check "${1:-}"
     echo
-    echo "$(m 'Anwenden: Schlüssel eingeben (secsuite emba toolbox zap emba-image pydeps artex),' 'Apply: enter a key (secsuite emba toolbox zap emba-image pydeps artex),')"
+    echo "$(m 'Anwenden: Schlüssel eingeben (secsuite emba toolbox zap emba-image xalgorix pydeps artex),' 'Apply: enter a key (secsuite emba toolbox zap emba-image xalgorix pydeps artex),')"
     echo "$(m 'r = erneut prüfen, q = Ende' 'r = re-check, q = quit')"
     local c; read -r -p "> " c || true
     case "$c" in

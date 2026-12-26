@@ -21,12 +21,12 @@ from PySide6.QtWidgets import (
 from .. import __app_name__, __version__
 from ..backend import (
     ai_analysis, artex_backend, authz, gufo_backend, ki_backend, parsers,
-    skills_backend, strix_backend, system_info, updates,
+    skills_backend, strix_backend, system_info, updates, xalgorix_backend,
 )
 from ..backend.runner import CallRunner as _Worker, ProcRunner, ScanRunner, StreamRunner
 from .toolbox_dialog import ToolboxDialog
 from .updates_dialog import UpdatesDialog
-from .dialogs import ParamsDialog, StrixDialog
+from .dialogs import ParamsDialog, StrixDialog, XalgorixDialog
 from .. import config
 from ..i18n import get_language, pick, set_language, tr
 from ..models import INTENSITY_LABEL, Category, Intensity
@@ -77,6 +77,25 @@ def _strix_prepare_job(profile: str, stop_gufo: bool):
         ok2, m2 = ki_backend.preload_profile(profile)
         msgs.append(f"laden {profile}: {'ok' if ok2 else m2}")
     return ki_backend.ki_running(), " | ".join(x for x in msgs if x)
+
+
+def _xalgorix_prepare_job(profile: str, stop_gufo: bool):
+    """Hintergrund: gufo ggf. stoppen, ki starten, Profil vorladen (Xalgorix nutzt ki).
+    Dieselbe Vorbereitung wie bei strix — beide sprechen den ki-Router an."""
+    return _strix_prepare_job(profile, stop_gufo)
+
+
+def _xalgorix_cleanup_job(outdir, name) -> str:
+    """Hintergrund-Nachlauf eines Xalgorix-Laufs (blockierende docker-Aufrufe, darum NICHT
+    auf dem GUI-Thread): Dateirechte der Ausgabe zurückgeben und Container-Reste entfernen.
+    Rückgabe = die Rechte-Meldung (vom done-Slot in den Log getragen)."""
+    msg = ""
+    if outdir:
+        ok, m = xalgorix_backend.restore_ownership(outdir)
+        msg = f"[Xalgorix-Rechte: {'ok' if ok else 'Fehler'} — {m}]"
+    if name:
+        xalgorix_backend.remove_stale(name)
+    return msg
 
 
 def _artex_model_job(key: str):
@@ -137,6 +156,11 @@ class MainWindow(QMainWindow):
         self._strix_no = 0             # laufende Nummer der strix-Starts
         self._strix_prep = 0           # Nummer des Starts in Vorbereitung, 0 = keiner
         self._strix_argerror = False   # strix-Lauf scheiterte an einem Argument-/Zielfehler
+        self._xalgorix: ProcRunner | None = None
+        self._xalgorix_no = 0          # laufende Nummer der Xalgorix-Starts
+        self._xalgorix_prep = 0        # Nummer des Starts in Vorbereitung, 0 = keiner
+        self._xalgorix_container: str | None = None   # Containername des laufenden Scans
+        self._xalgorix_outdir: str | None = None      # Ausgabeordner des laufenden Scans
         self._closing = False
         self.setWindowTitle(f"{__app_name__} {__version__}")
         self.resize(1280, 860)
@@ -157,6 +181,7 @@ class MainWindow(QMainWindow):
         self.side.startRequested.connect(self._engine_start)
         self.side.stopRequested.connect(self._engine_stop)
         self.side.strixRequested.connect(self._open_strix)
+        self.side.xalgorixRequested.connect(self._open_xalgorix)
         self.side.artexStart.connect(self._artex_start)
         self.side.artexStop.connect(self._artex_stop)
         self.side.artexOpen.connect(self._artex_open)
@@ -251,6 +276,14 @@ class MainWindow(QMainWindow):
     def _strix_running(self) -> bool:
         """strix läuft oder wird gerade vorbereitet."""
         return bool(self._strix_prep) or bool(self._strix and self._strix.isRunning())
+
+    def _xalgorix_running(self) -> bool:
+        """Xalgorix läuft oder wird gerade vorbereitet."""
+        return bool(self._xalgorix_prep) or bool(self._xalgorix and self._xalgorix.isRunning())
+
+    def _agent_running(self) -> bool:
+        """Ein LLM-Agent (strix oder Xalgorix) nutzt gerade den ki-Router."""
+        return self._strix_running() or self._xalgorix_running()
 
     # ----------------------------------------------------------------- Ergebnisse ----
     def _build_results(self) -> QWidget:
@@ -451,8 +484,8 @@ class MainWindow(QMainWindow):
         self._last_outdir = outdir
         self._last_summary = ""           # alte Übersicht gehört zum vorigen Lauf
         self._last_summary_dir = None
-        # Der Thread läuft hier gerade aus; ein paralleler strix-Lauf bleibt abbrechbar.
-        self.btn_cancel.setEnabled(self._strix_running())
+        # Der Thread läuft hier gerade aus; ein paralleler Agentenlauf bleibt abbrechbar.
+        self.btn_cancel.setEnabled(self._agent_running())
         self._set_run_enabled(True)
         self.statusBar().showMessage(f"{tr('status.done')} — {outdir}")
         self._append(f"[alle Läufe fertig — Ausgaben in {outdir}]")
@@ -479,7 +512,14 @@ class MainWindow(QMainWindow):
             self._append("[strix-Start abgebrochen]")
         elif self._strix_running():
             self._strix.cancel()
-        self.btn_cancel.setEnabled(self._scan_running() or self._strix_running())
+        if self._xalgorix_prep:         # Modell lädt noch: Xalgorix gar nicht erst starten
+            self._xalgorix_prep = 0
+            self._append("[Xalgorix-Start abgebrochen]")
+        elif self._xalgorix_running():
+            self._xalgorix_stop_container()   # benannter Container: docker stop, sonst läuft er weiter
+            self._xalgorix.cancel()
+        self.btn_cancel.setEnabled(
+            self._scan_running() or self._strix_running() or self._xalgorix_running())
         self.statusBar().showMessage("Abgebrochen")
 
     def _set_run_enabled(self, on: bool) -> None:
@@ -565,10 +605,10 @@ class MainWindow(QMainWindow):
 
     @guard
     def _on_analyze(self) -> None:
-        if self._strix_running():
+        if self._agent_running():
             # Der Router hält nur ein Modell: Eine Auswertung mit einem anderen Profil
-            # würde strix das Modell wegnehmen.
-            QMessageBox.information(self, __app_name__, tr("busy.strix.analyze"))
+            # würde dem laufenden Agenten (strix/Xalgorix) das Modell wegnehmen.
+            QMessageBox.information(self, __app_name__, tr("busy.agent.analyze"))
             return
         # Firmware (EMBA): der rohe Konsolenlog ist ~1 MB und großteils Fortschritt —
         # er sprengt das Kontextfenster und die Befunde (in der Mitte) fallen beim
@@ -623,10 +663,10 @@ class MainWindow(QMainWindow):
         """Ein strix-Skill-Playbook über die lokale Engine auf das Ziel anwenden —
         ohne das strix-Framework (wie die Web-KI-Auswertung, nur mit strix-Wissen
         als Anleitung). Streamt wie :meth:`_on_analyze` in den Log."""
-        if self._strix_running():
+        if self._agent_running():
             # Der Router hält nur ein Modell — eine KI-Anwendung mit anderem Profil
-            # würde strix das Modell wegnehmen.
-            QMessageBox.information(self, __app_name__, tr("busy.strix.analyze"))
+            # würde dem laufenden Agenten (strix/Xalgorix) das Modell wegnehmen.
+            QMessageBox.information(self, __app_name__, tr("busy.agent.analyze"))
             return
         ids, target, ctx, err = self.panel_skills.collect()
         if err:
@@ -731,8 +771,8 @@ class MainWindow(QMainWindow):
     @guard
     def _engine_stop(self) -> None:
         engine = self._engine
-        if engine == "ki" and self._strix_running() and QMessageBox.question(
-                self, __app_name__, tr("busy.strix.stop")) != QMessageBox.StandardButton.Yes:
+        if engine == "ki" and self._agent_running() and QMessageBox.question(
+                self, __app_name__, tr("busy.agent.stop")) != QMessageBox.StandardButton.Yes:
             return
         self.statusBar().showMessage(f"{engine} stoppt …")
         self.side.set_busy("stopping")
@@ -765,8 +805,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, __app_name__,
                                 "strix ist nicht konfiguriert (paths.strix_dir + Wrapper strix-ki).")
             return
-        if self._strix_running():
-            QMessageBox.information(self, __app_name__, "Es läuft bereits ein strix-Lauf.")
+        if self._agent_running():
+            # Der Router hält nur ein Modell: ein zweiter Agent (strix/Xalgorix) würde dem
+            # laufenden sein Modell wegnehmen und den Lauf abbrechen.
+            QMessageBox.information(self, __app_name__, tr("busy.agent.run"))
             return
         dlg = StrixDialog(strix_backend.STRIX_PROFILES,
                           strix_backend.STRIX_DEFAULT_PROFILE, self)
@@ -854,6 +896,132 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"strix fertig (rc={rc}{note})")
         self._strix = None
 
+    # ---------------------------------------------------------------- Xalgorix ----
+    @guard
+    def _open_xalgorix(self) -> None:
+        ok_av, msg_av = xalgorix_backend.available()
+        if not ok_av:
+            QMessageBox.warning(
+                self, __app_name__,
+                f"Xalgorix ist nicht bereit: {msg_av}.\n\nDas Image wird im Toolbox-Dialog "
+                f"im Abschnitt Sidecars geholt ({xalgorix_backend.IMAGE}).")
+            return
+        if self._agent_running():
+            # Der Router hält nur ein Modell: ein zweiter Agent (strix/Xalgorix) würde dem
+            # laufenden sein Modell wegnehmen und den Lauf abbrechen.
+            QMessageBox.information(self, __app_name__, tr("busy.agent.run"))
+            return
+        dlg = XalgorixDialog(xalgorix_backend.XALGORIX_PROFILES,
+                             xalgorix_backend.XALGORIX_DEFAULT_PROFILE, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        target, profile, allow_local = dlg.target(), dlg.profile(), dlg.allow_local()
+        oob = dlg.oob()
+        if not target:
+            QMessageBox.warning(self, __app_name__, "Bitte ein Ziel angeben.")
+            return
+        if QMessageBox.question(self, tr("xalgorix.title"),
+                                xalgorix_backend.authz_text(target, profile, oob)
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        stop_gufo = gufo_backend.gufo_running()
+        if stop_gufo and QMessageBox.question(
+                self, __app_name__,
+                "gufo läuft noch — Xalgorix braucht den ki-Router. gufo stoppen und ki starten?"
+                ) != QMessageBox.StandardButton.Yes:
+            return
+        self._goto(PAGE_RESULTS)
+        self._append(f"\n===== Xalgorix-Lauf — Ziel {target} · Profil {profile or '(Standard)'}"
+                     f" · {'lokale Ziele erlaubt' if allow_local else 'nur externe Ziele'}"
+                     f" · OOB {'an' if oob else 'aus'} =====")
+        self._append("[bereite ki vor (Router starten + Profil laden, kann beim ersten Mal dauern) …]")
+        self.statusBar().showMessage("Xalgorix: ki wird vorbereitet …")
+        self._xalgorix_no += 1
+        no = self._xalgorix_prep = self._xalgorix_no
+        w = _Worker(_xalgorix_prepare_job, profile, stop_gufo)
+        w.done.connect(lambda r: self._xalgorix_prepared(no, r, target, profile, allow_local, oob))
+        w.failed.connect(lambda e: self._xalgorix_prep_failed(no, e))
+        self.btn_cancel.setEnabled(True)
+        self._track(w)
+        w.start()
+
+    @guard
+    def _xalgorix_prepared(self, no: int, result, target: str, profile: str,
+                           allow_local: bool, oob: bool = True) -> None:
+        if self._closing or no != self._xalgorix_prep:
+            return      # abgebrochen, Fenster zu oder schon ein anderer Start dran
+        self._xalgorix_prep = 0
+        self.btn_cancel.setEnabled(self._scan_running())
+        ok, msg = result
+        self._append(f"[ki: {'bereit' if ok else 'nicht erreichbar'}] {msg}")
+        if not ok:
+            self._append("[Xalgorix abgebrochen — ki nicht erreichbar]")
+            self.statusBar().showMessage("Xalgorix abgebrochen (ki nicht erreichbar)")
+            return
+        base = self._settings.output_dir() or os.path.expanduser("~/SecSuite-Ergebnisse")
+        outdir = os.path.join(base, f"{datetime.datetime.now():%Y%m%d-%H%M%S}-xalgorix")
+        try:
+            os.makedirs(outdir, exist_ok=True)
+        except OSError as exc:
+            self._append(f"[Xalgorix abgebrochen — Ausgabeordner nicht anlegbar: {exc}]")
+            self.statusBar().showMessage("Xalgorix abgebrochen (Ausgabeordner)")
+            return
+        self._xalgorix_outdir = outdir
+        xalgorix_backend.remove_stale()          # Reste (per Prefix) best effort weg
+        name = xalgorix_backend.unique_container_name()
+        self._xalgorix_container = name
+        argv = xalgorix_backend.run_argv(target, outdir, profile, name=name,
+                                         allow_local=allow_local, oob=oob)
+        self._append(f"[Ausgabe: {os.path.join(outdir, 'xalgorix')}]")
+        self._append("$ " + " ".join(argv))
+        self._xalgorix = ProcRunner(argv)
+        self._xalgorix.line.connect(self._append_ansi)
+        self._xalgorix.done.connect(self._xalgorix_done)
+        self._track(self._xalgorix)
+        self.btn_cancel.setEnabled(True)
+        self.statusBar().showMessage("Xalgorix läuft …")
+        self._xalgorix.start()
+
+    @guard
+    def _xalgorix_prep_failed(self, no: int, err: str) -> None:
+        if no != self._xalgorix_prep:
+            return
+        self._xalgorix_prep = 0
+        self.btn_cancel.setEnabled(self._scan_running())
+        self._append(f"[Xalgorix-Vorbereitung Fehler] {err}")
+        self.statusBar().showMessage("Xalgorix abgebrochen (Vorbereitung fehlgeschlagen)")
+
+    def _xalgorix_stop_container(self) -> None:
+        """Den laufenden Xalgorix-Container stoppen (nicht blockierend). Das Beenden des
+        docker-run-Clients allein stoppt den benannten Container nicht."""
+        import threading
+        name = self._xalgorix_container
+        if name:
+            threading.Thread(target=xalgorix_backend.stop, args=(name,),
+                             daemon=True).start()
+
+    @guard
+    def _xalgorix_done(self, rc: int) -> None:
+        self.btn_cancel.setEnabled(self._scan_running())
+        note = "" if rc in (0, 130) else " — mit Fehler/Abbruch beendet"
+        self._append(f"[Xalgorix fertig — rc={rc}{note}]")
+        outdir = self._xalgorix_outdir
+        name = self._xalgorix_container
+        self._xalgorix_container = None
+        self._xalgorix = None
+        if outdir:
+            self._last_outdir = outdir
+            self._append(f"[Bericht/Funde unter {os.path.join(outdir, 'xalgorix')}]")
+        self.statusBar().showMessage(f"Xalgorix fertig (rc={rc})")
+        # Aufräumen blockiert (restore_ownership: chown über Root-Container, Timeout 180 s;
+        # remove_stale: docker rm) — NICHT auf dem GUI-Thread (EMBA räumt im Worker-Thread
+        # auf). In einem Worker erledigen; die Rechte-Meldung trägt der done-Slot (GUI) nach.
+        if outdir or name:
+            cr = _Worker(_xalgorix_cleanup_job, outdir, name)
+            cr.done.connect(lambda m: self._append(m) if m else None)
+            self._track(cr)
+            cr.start()
+
     @guard
     def _on_artex_web_run(self) -> None:
         urls = self.panel_web.targets()
@@ -911,6 +1079,10 @@ class MainWindow(QMainWindow):
     def _open_toolbox(self) -> None:
         if self._toolbox_dlg is None:
             self._toolbox_dlg = ToolboxDialog(self)
+            # Nach dem Schließen die Xalgorix-Verfügbarkeit neu prüfen: das Image könnte
+            # gerade im Toolbox-Dialog gezogen worden sein (sonst bliebe der Knopf bis zum
+            # Neustart verborgen).
+            self._toolbox_dlg.finished.connect(lambda _=0: self.side.refresh_xalgorix())
         self._toolbox_dlg.refresh_status()
         self._toolbox_dlg.show()
         self._toolbox_dlg.raise_()
@@ -965,7 +1137,7 @@ class MainWindow(QMainWindow):
         self._offer_restart(tr("view.scale.done"))
 
     def _offer_restart(self, message: str) -> None:
-        if self._scan_running() or self._strix_running():
+        if self._scan_running() or self._agent_running():
             QMessageBox.information(self, __app_name__,
                                     f"{message}\n\n{tr('view.restart.busy')}")
             return
@@ -983,8 +1155,10 @@ class MainWindow(QMainWindow):
             extra = [*self._toolbox_dlg._workers, self._toolbox_dlg._proc]
         if self._updates_dlg is not None:
             extra += [*self._updates_dlg._workers, self._updates_dlg._proc]
+        probe = getattr(self.side, "_xalgorix_probe", None)
         return any(w is not None and w.isRunning()
-                   for w in [*self._workers, self._runner, self._strix, *extra])
+                   for w in [*self._workers, self._runner, self._strix,
+                             self._xalgorix, probe, *extra])
 
     def restart_requested(self) -> bool:
         return self._restart
@@ -1005,6 +1179,13 @@ class MainWindow(QMainWindow):
             if self._strix and self._strix.isRunning():
                 self._strix.cancel()
                 self._strix.wait(10000)
+            if self._xalgorix and self._xalgorix.isRunning():
+                self._xalgorix_stop_container()   # Container stoppen, sonst läuft er weiter
+                self._xalgorix.cancel()
+                self._xalgorix.wait(10000)
+            probe = getattr(self.side, "_xalgorix_probe", None)
+            if probe is not None and probe.isRunning():
+                probe.wait(16000)   # Verfügbarkeits-Probe (docker images) abwarten
             if self._toolbox_dlg is not None:
                 self._toolbox_dlg.close()
             if self._updates_dlg is not None:

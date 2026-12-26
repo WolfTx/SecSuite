@@ -6,7 +6,7 @@ Modellvorgabe. StrixDialog sammelt Ziel/Modus/Profil/Turns für einen strix-Lauf
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -180,3 +180,74 @@ class StrixDialog(QDialog):
             return max(0, int(self.ed_turns.text().strip()))
         except ValueError:
             return 0
+
+
+class XalgorixDialog(QDialog):
+    """Xalgorix-Lauf konfigurieren: Ziel, ki-Profil, lokale Ziele erlauben.
+
+    Keine Modus-/Turn-Felder: Xalgorix fährt immer die volle 22-Phasen-Methodik inkl. des
+    separaten Verifiers. Die Blind-Vuln-Prüfung (OOB, öffentlicher Interactsh) ist
+    standardmäßig an, lässt sich aber im Dialog abschalten.
+    """
+
+    def __init__(self, profiles, default_profile: str = "", parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("xalgorix.title"))
+        self.setMinimumWidth(740)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(14)
+        hint = QLabel(tr("xalgorix.hint"))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        form = QFormLayout()
+        form.setVerticalSpacing(10)
+        form.setHorizontalSpacing(14)
+        lay.addLayout(form)
+
+        self.ed_target = QLineEdit()
+        self.ed_target.setPlaceholderText("https://ziel.example  ·  https://api.example")
+        form.addRow(tr("xalgorix.target") + ":", _with_help(self.ed_target, "xalgorix.target"))
+
+        # Profil-Combo: data = ki-Profilname direkt. Kein Profil konfiguriert → ein Eintrag
+        # „(Standard)" mit leerem Wert (dann sendet xalgorix openai/default an den Router).
+        self.cmb_profile = Combo()
+        if profiles:
+            for prof, label in profiles:
+                self.cmb_profile.addItem(label, prof)
+            idx = self.cmb_profile.findData(default_profile)
+            if idx >= 0:
+                self.cmb_profile.setCurrentIndex(idx)
+        else:
+            self.cmb_profile.addItem(tr("xalgorix.profile.default"), "")
+        form.addRow(tr("xalgorix.model") + ":", _with_help(self.cmb_profile, "xalgorix.profile"))
+
+        self.chk_local = QCheckBox(tr("xalgorix.local"))
+        self.chk_local.setToolTip(tr("xalgorix.local.tip"))
+        form.addRow("", _with_help(self.chk_local, "xalgorix.local"))
+
+        self.chk_oob = QCheckBox(tr("xalgorix.oob"))
+        self.chk_oob.setChecked(True)   # Standard: OOB an (volle Abdeckung)
+        self.chk_oob.setToolTip(tr("xalgorix.oob.tip"))
+        form.addRow("", _with_help(self.chk_oob, "xalgorix.oob"))
+
+        bb = QDialogButtonBox()
+        ok = bb.addButton(tr("xalgorix.ok"), QDialogButtonBox.AcceptRole)
+        bb.addButton(tr("xalgorix.cancel"), QDialogButtonBox.RejectRole)
+        ok.setDefault(True)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def target(self) -> str:
+        return self.ed_target.text().strip()
+
+    def profile(self) -> str:
+        return self.cmb_profile.currentData() or ""
+
+    def allow_local(self) -> bool:
+        return self.chk_local.isChecked()
+
+    def oob(self) -> bool:
+        return self.chk_oob.isChecked()

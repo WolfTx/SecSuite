@@ -7,7 +7,8 @@ Graphical **control desk** for **authorized** security testing. Under one PySide
 interface, SecSuite bundles three task types (local network, website, firmware), a
 Docker pentest toolbox, two sidecar images (OWASP ZAP, EMBA) and a local AI analysis
 over an OpenAI-compatible endpoint. Optionally it can start **ARTEX** (LLM-driven
-pentest agents) and **strix** (an agentic pentest) as a bridge.
+pentest agents), **strix** (an agentic pentest) and **Xalgorix** (an AI-driven web
+pentest in its own image, with a built-in verifier) as a bridge.
 
 > ⚠️ **Authorized use only.** This tool performs active security testing. Only test
 > systems for which you have **explicit, written permission**. Every run is preceded
@@ -35,7 +36,7 @@ authorization dialog.
 
 ```
  PySide6 GUI (secsuite/ui)
-   ├─ Sidebar      → areas, ARTEX/strix/toolbox/updates, engine card (start/stop, memory)
+   ├─ Sidebar      → areas, ARTEX/strix/Xalgorix/toolbox/updates, engine card (start/stop, memory)
    ├─ ModelBar     → header: AI model, fallback, LLM parameters
    ├─ ScanPanel ×3 → tool_registry (declarative catalog)
    │                   └─ runner (QThread) → docker_backend → toolbox container
@@ -173,6 +174,10 @@ Two tools deliberately run in **their own images**:
   the toolchain; the EMBA code comes from a **cloned repo** (`toolbox/emba-src`), at a
   **fixed commit** and with a SecSuite overlay (see below).
 
+A third own image, **Xalgorix** (AI-driven web pentest), is **optional** and large, so it
+is **not** pulled by the default sidecar step. Fetch it on demand in **“Toolbox”** or via
+`setup/update.sh apply xalgorix`; details in [Xalgorix](#xalgorix-optional) below.
+
 ### EMBA overlay (important)
 
 EMBA is cloned at the pinned commit and gets a small overlay from the repo:
@@ -213,7 +218,7 @@ setup/update.sh                 # menu (check + apply selectively)
 setup/update.sh check           # status of all components (with a network query)
 setup/update.sh check --local   # status, local only (no network)
 setup/update.sh apply <key>     # update/rebuild one component
-#   keys: secsuite emba toolbox zap emba-image pydeps artex
+#   keys: secsuite emba toolbox zap emba-image xalgorix pydeps artex
 ```
 
 `ki`, `gufo` and `strix` are shown for information only: they are managed outside, in
@@ -226,6 +231,34 @@ it opens a short explanation in the currently set language; the **“more …”
 opens the full handbook and jumps to the matching section. The handbook lives under
 [`docs/HELP.en.md`](docs/HELP.en.md) and [`docs/HELP.de.md`](docs/HELP.de.md) and is
 rendered inside the app, so it follows the language switch.
+
+## Xalgorix (optional)
+
+[Xalgorix](https://github.com/xalgorix/xalgorix) is a standalone, AI-driven web pentest
+(Go, Apache-2.0). An LLM agent runs a 22-phase methodology against a web app or API; a
+**separate verifier** (phase 20) re-exploits every finding before it is reported, so the
+report carries proof, not guesses. It ships as its own pinned Docker image
+(`xalgord/xalgorix`) and is driven from the **sidebar** like strix.
+
+- **LLM stays local.** Xalgorix reads `XALGORIX_API_BASE`; SecSuite points it at the local
+  OpenAI-compatible endpoint (the `ki` router), so no second model runtime is started. The
+  chosen `[llm].xalgorix_profiles` profile is preloaded; with none set, the dialog offers
+  only “(default)”.
+- **Own image, pulled on demand.** The image is large, so it is **not** fetched by the
+  default sidecar step. Pull it in **“Toolbox”** or with `setup/update.sh apply xalgorix`.
+  The tag is **pinned** — a version jump is a deliberate edit (see the Updates section).
+  Once the image is present, the **Xalgorix** button appears in the sidebar.
+- **How it runs.** Ephemeral (`docker run --rm`), `--privileged` and `--network host` (to
+  reach the host `ki` router and send real traffic), self-update hard-off. A full scan
+  always includes the verifier; there is no separate switch. Output lands under
+  `~/SecSuite-Ergebnisse/<timestamp>-xalgorix/`.
+- **Targets & OOB.** The authorization gate runs first — Xalgorix attacks for real. Local or
+  private targets need the **“allow local targets”** checkbox. Blind-vuln (out-of-band)
+  checks are **on by default** via the public Interactsh server, so target-specific
+  callbacks reach a third-party host; a checkbox in the dialog turns them off for
+  sensitive targets.
+
+> ⚠️ Only against systems you own or are **explicitly authorized** to test.
 
 ## ARTEX (optional)
 
@@ -245,7 +278,7 @@ inactive.
 1. Start the **engine** at the lower left and pick the **model** at the top. “Fallback”
    switches quickly to the fallback model in case the main model refuses a task (an
    automatic fallback on refusal is technically not possible).
-2. Start/open **ARTEX** or **strix** from the sidebar if needed.
+2. Start/open **ARTEX**, **strix** or **Xalgorix** from the sidebar if needed.
 3. Pick an area, enter targets/interfaces/file, switch on the checks (“Recommended” sets
    a sensible default), **Start selected**. Confirm target addresses with Enter; several
    can be pasted at once.
@@ -270,7 +303,7 @@ secsuite/
   __main__.py  __init__.py  config.py  deps.py  settings.py  theme.py  i18n.py
   models.py  tool_registry.py
   backend/  net_interfaces.py  docker_backend.py  ki_backend.py  gufo_backend.py
-            artex_backend.py  strix_backend.py  system_info.py  authz.py
+            artex_backend.py  strix_backend.py  xalgorix_backend.py  system_info.py  authz.py
             ai_analysis.py  cmdbuild.py  runner.py  parsers.py  emba_backend.py  updates.py
   ui/       main_window.py  sidebar.py  model_bar.py  scan_panel.py  dialogs.py
             toolbox_dialog.py  updates_dialog.py  help_view.py  widgets.py  safety.py
@@ -283,6 +316,6 @@ install.sh  bootstrap.sh  run.sh  config.example.toml  requirements.txt  MODELS.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). EMBA, ARTEX and the Docker images are under their own
-licenses (EMBA: GPLv3, ARTEX: AGPL-3.0); they are only integrated here or cloned/pulled
-at runtime, not shipped.
+MIT — see [LICENSE](LICENSE). EMBA, ARTEX, Xalgorix and the Docker images are under their
+own licenses (EMBA: GPLv3, ARTEX: AGPL-3.0, Xalgorix: Apache-2.0); they are only
+integrated here or cloned/pulled at runtime, not shipped.

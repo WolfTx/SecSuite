@@ -17,6 +17,9 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "bar.engine.stop": ("Stoppen", "Stop"),
     "bar.params": ("Parameter", "Parameters"),
     "bar.strix": ("strix", "strix"),
+    "bar.xalgorix": ("Xalgorix", "Xalgorix"),
+    "bar.xalgorix.tip": ("Xalgorix: KI-Web-Pentest (eigenes privilegiertes Image, nutzt ki)",
+                         "Xalgorix: AI web pentest (own privileged image, uses ki)"),
     "bar.strix.tip": (
         "Agentischer Pentest (strix) gegen ein Ziel — nutzt ki als LLM. "
         "Lädt bei Bedarf ki mit dem gewählten Profil. Nur eigene/freigegebene Ziele.",
@@ -70,6 +73,20 @@ _STRINGS: dict[str, tuple[str, str]] = {
         "strix läuft gerade und braucht den ki-Router. Trotzdem stoppen? "
         "Der strix-Lauf bricht dann ab.",
         "strix is running and needs the ki router. Stop anyway? The strix run will fail."),
+    "busy.agent.analyze": (
+        "Es läuft gerade ein Agentenlauf (strix/Xalgorix) und nutzt den ki-Router. Eine "
+        "KI-Auswertung könnte sein Modell verdrängen und den Lauf abbrechen. Bitte warten.",
+        "An agent run (strix/Xalgorix) is using the ki router. An AI analysis could evict "
+        "its model and break the run. Please wait until it has finished."),
+    "busy.agent.stop": (
+        "Es läuft gerade ein Agentenlauf (strix/Xalgorix) und braucht den ki-Router. "
+        "Trotzdem stoppen? Der Lauf bricht dann ab.",
+        "An agent run (strix/Xalgorix) is using the ki router. Stop anyway? The run will fail."),
+    "busy.agent.run": (
+        "Es läuft bereits ein Agentenlauf (strix/Xalgorix) über den ki-Router. Bitte zuerst "
+        "abwarten oder abbrechen — es kann nur ein Agent zugleich laufen.",
+        "An agent run (strix/Xalgorix) is already using the ki router. Wait for it or cancel "
+        "it first — only one agent can run at a time."),
     "net.iface.title": ("Interfaces", "Interfaces"),
     "net.targets.title": ("Zieladressen", "Targets"),
     "net.targets.add": ("Adresse oder CIDR hinzufügen", "Add address or CIDR"),
@@ -212,6 +229,36 @@ _STRINGS: dict[str, tuple[str, str]] = {
         "0 = strix default (500)."),
     "strix.ok": ("Verstanden, starten", "Understood, run"),
     "strix.cancel": ("Abbrechen", "Cancel"),
+    # Xalgorix-Dialog
+    "xalgorix.title": ("Xalgorix-Lauf", "Xalgorix run"),
+    "xalgorix.hint": (
+        "Xalgorix erkundet das Ziel agentisch und greift es aktiv an (volle 22-Phasen-"
+        "Methodik inkl. Verifier). Es läuft in einem eigenen privilegierten Container mit "
+        "Host-Netz und nutzt den ki-Router als LLM (Profil unten). Nur eigene oder "
+        "ausdrücklich freigegebene Ziele.",
+        "Xalgorix explores the target agentically and attacks it actively (full 22-phase "
+        "methodology incl. verifier). It runs in its own privileged container with host "
+        "networking and uses the ki router as its LLM (profile below). Authorized targets only."),
+    "xalgorix.target": ("Ziel (URL / API)", "Target (URL / API)"),
+    "xalgorix.model": ("Xalgorix-Profil (ki)", "Xalgorix profile (ki)"),
+    "xalgorix.profile.default": ("(Standard)", "(default)"),
+    "xalgorix.local": ("Lokale/private Ziele erlauben", "Allow local/private targets"),
+    "xalgorix.local.tip": (
+        "Nötig für Testcontainer und private Adressen: Xalgorix verweigert sonst "
+        "Loopback/private Ziele. Für Ziele im Internet aus lassen.",
+        "Needed for test containers and private addresses: otherwise Xalgorix refuses "
+        "loopback/private targets. Leave off for internet targets."),
+    "xalgorix.oob": ("Blind-Vuln-Prüfung (OOB, öffentlicher Interactsh)",
+                     "Blind-vuln check (OOB, public Interactsh)"),
+    "xalgorix.oob.tip": (
+        "Out-of-band-Callbacks (über den öffentlichen Interactsh-Server) decken blinde "
+        "Lücken wie SSRF und blinde Injektion auf. Standardmäßig an. Für sensible Ziele "
+        "ausschalten — dann gehen keine zielbezogenen Callbacks an einen Dritt-Server.",
+        "Out-of-band callbacks (via the public Interactsh server) reveal blind flaws such "
+        "as SSRF and blind injection. On by default. Turn off for sensitive targets — then "
+        "no target-specific callbacks go to a third-party server."),
+    "xalgorix.ok": ("Verstanden, starten", "Understood, run"),
+    "xalgorix.cancel": ("Abbrechen", "Cancel"),
     "model.unavailable": ("(nicht verfügbar — muss reaktiviert werden)", "(unavailable — needs reactivation)"),
     "need.target": ("Bitte mindestens ein Ziel angeben.", "Please enter at least one target."),
     "need.iface": ("Bitte mindestens ein Interface wählen.", "Please select at least one interface."),
@@ -536,6 +583,48 @@ _HELP: dict[str, tuple[tuple[str, str], tuple[str, str], tuple[str, str]]] = {
          "Which ki profile strix uses as its LLM. strix needs a profile with a large single "
          "context — not the ARTEX profiles that are split across many slots."),
         ("strix (agentischer Pentest)", "strix (agentic pentest)")),
+    "xalgorix": (
+        ("Xalgorix: KI-Web-Pentest", "Xalgorix: AI web pentest"),
+        ("Startet Xalgorix (xalgord/xalgorix): ein LLM-Agent, der eine Web-App/API über 22 "
+         "Phasen selbstständig prüft und aktiv angreift; ein separater Verifier belegt jeden "
+         "Fund. Läuft in einem eigenen privilegierten Container (Host-Netz) und nutzt den "
+         "ki-Router als LLM. Nur gegen eigene oder freigegebene Ziele; die GUI fragt vorher "
+         "die Autorisierung ab.",
+         "Starts Xalgorix (xalgord/xalgorix): an LLM agent that tests a web app/API across 22 "
+         "phases and attacks it actively; a separate verifier proves each finding. Runs in its "
+         "own privileged container (host networking) and uses the ki router as its LLM. "
+         "Authorized targets only; the GUI asks for authorization first."),
+        ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
+    "xalgorix.target": (
+        ("Ziel", "Target"),
+        ("Was Xalgorix prüft: eine Web-URL oder eine API. Nur eigene oder ausdrücklich "
+         "freigegebene Ziele.",
+         "What Xalgorix tests: a web URL or an API. Your own or explicitly authorized "
+         "targets only."),
+        ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
+    "xalgorix.profile": (
+        ("Xalgorix-Profil (ki)", "Xalgorix profile (ki)"),
+        ("Welches ki-Profil Xalgorix als LLM nutzt. Wie strix braucht es ein Profil mit "
+         "großem Einzel-Kontext, nicht die auf viele Slots geteilten ARTEX-Profile.",
+         "Which ki profile Xalgorix uses as its LLM. Like strix it needs a profile with a "
+         "large single context, not the ARTEX profiles split across many slots."),
+        ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
+    "xalgorix.local": (
+        ("Lokale/private Ziele erlauben", "Allow local/private targets"),
+        ("Xalgorix verweigert standardmäßig Loopback und private Adressen. Diese Option "
+         "erlaubt sie, nötig für eigene Testcontainer. Für Ziele im Internet aus lassen.",
+         "Xalgorix refuses loopback and private addresses by default. This option allows "
+         "them, needed for your own test containers. Leave off for internet targets."),
+        ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
+    "xalgorix.oob": (
+        ("Blind-Vuln-Prüfung (OOB)", "Blind-vuln check (OOB)"),
+        ("Out-of-band-Verifizierung über den öffentlichen Interactsh-Server deckt blinde "
+         "Lücken (SSRF, blinde Injektion) auf. Standardmäßig an. Abschalten, wenn keine "
+         "zielbezogenen Callbacks an einen Dritt-Server gehen dürfen.",
+         "Out-of-band verification via the public Interactsh server reveals blind flaws "
+         "(SSRF, blind injection). On by default. Turn it off when no target-specific "
+         "callbacks may reach a third-party server."),
+        ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
 }
 
 

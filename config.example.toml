@@ -72,6 +72,13 @@ profile = "default"
 # profile = "mein-pentest-profil"
 # label   = "Mein Pentest-Profil"
 
+# Eigene Profilauswahl für xalgorix (KI-Web-Pentest, xalgord/xalgorix). Wie strix braucht
+# xalgorix ein Profil mit großem Einzel-Kontext (viel Tool-Calling, seriell am Router).
+# Leer/weggelassen = im Dialog nur „(Standard)". Erstes Profil = Standard im Dialog.
+# [[llm.xalgorix_profiles]]
+# profile = "mein-pentest-profil"
+# label   = "Mein Pentest-Profil"
+
 [network]
 # Interfaces, die SecSuite NIE umkonfiguriert und nur mit Warnhinweis zeigt
 # (z. B. dein Heimnetz-Kabel). Leer = keines besonders schützen.

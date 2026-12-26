@@ -21,7 +21,7 @@ import os
 import subprocess
 
 from .. import config
-from .docker_backend import EMBA_IMAGE, EMBA_REPO, IMAGE_REPO, ZAP_IMAGE
+from .docker_backend import EMBA_IMAGE, EMBA_REPO, IMAGE_REPO, XALGORIX_IMAGE, ZAP_IMAGE
 
 ROOT = str(config.ROOT)
 UPDATE_SCRIPT = os.path.join(ROOT, "setup", "update.sh")
@@ -241,6 +241,7 @@ def check_all(net: bool = True) -> list[dict]:
     rows.append(_check_toolbox())
     rows.append(_check_image("zap", "OWASP ZAP (Sidecar)", ZAP_IMAGE, net))
     rows.append(_check_image("emba-image", "EMBA-Image (Sidecar)", EMBA_IMAGE, net))
+    rows.append(_check_image("xalgorix", "Xalgorix (Sidecar, gepinnt)", XALGORIX_IMAGE, net))
     rows.append(_check_pydeps(net))
     p = config.paths()
     artex = p.get("artex_dir", "")

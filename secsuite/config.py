@@ -57,6 +57,10 @@ _DEFAULTS: dict = {
         # Kontext wird auf die Slots geteilt). Leer = Wrapper-Standard (STRIX_KI_PROFIL).
         # Jeder Eintrag: profile (Name beim ki-Router), label (Anzeige).
         "strix_profiles": [],
+        # xalgorix-Profile: eigene Auswahl für den KI-Web-Pentest (xalgord/xalgorix).
+        # Wie strix braucht xalgorix ein Profil mit großem Einzel-Kontext. Leer = im
+        # Dialog nur „(Standard)". Jeder Eintrag: profile (Name beim ki-Router), label.
+        "xalgorix_profiles": [],
     },
     "ui": {
         # Skalierung der Oberfläche: 0 = wie im System, sonst Faktor (z. B. 1.5 auf
