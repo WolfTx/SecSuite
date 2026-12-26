@@ -166,9 +166,10 @@ ist. Die Optionen im Dialog:
 - **Xalgorix-Profil (ki)** — welches ki-Profil Xalgorix als Sprachmodell nutzt. Wie strix
   braucht es ein Profil mit großem **Einzel**-Kontext, nicht die auf viele Slots geteilten
   ARTEX-Profile.
-- **Lokale/private Ziele erlauben** — Xalgorix verweigert standardmäßig Loopback und
-  private Adressen; für eigene Testcontainer einschalten, für Ziele im Internet aus
-  lassen.
+- **Lokale/private Ziele erlauben** — Xalgorix verweigert standardmäßig private und
+  LAN-Adressen; für eigene Testcontainer einschalten und sie über ihre Container- oder
+  LAN-IP ansprechen, nicht über `127.0.0.1`/`localhost` (das Xalgorix bei Host-Networking
+  immer als eigene Maschine sperrt). Für Ziele im Internet aus lassen.
 - **Blind-Vuln-Prüfung (OOB)** — Out-of-band-Verifizierung über den öffentlichen
   Interactsh-Server (deckt SSRF und blinde Injektion auf). Standardmäßig an; für sensible
   Ziele abschalten, dann gehen keine zielbezogenen Callbacks an einen Dritt-Server.

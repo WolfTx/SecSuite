@@ -244,10 +244,14 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "xalgorix.profile.default": ("(Standard)", "(default)"),
     "xalgorix.local": ("Lokale/private Ziele erlauben", "Allow local/private targets"),
     "xalgorix.local.tip": (
-        "Nötig für Testcontainer und private Adressen: Xalgorix verweigert sonst "
-        "Loopback/private Ziele. Für Ziele im Internet aus lassen.",
-        "Needed for test containers and private addresses: otherwise Xalgorix refuses "
-        "loopback/private targets. Leave off for internet targets."),
+        "Nötig für Testcontainer und private/LAN-Adressen, die Xalgorix sonst verweigert. "
+        "Ein lokales Ziel über seine Container- oder LAN-IP ansprechen, nicht über "
+        "127.0.0.1/localhost: die eigene Maschine sperrt Xalgorix auch mit dieser Option. "
+        "Für Ziele im Internet aus lassen.",
+        "Needed for test containers and private/LAN addresses, which Xalgorix otherwise "
+        "refuses. Address a local target by its container or LAN IP, not 127.0.0.1/localhost: "
+        "Xalgorix blocks its own machine even with this option on. Leave off for internet "
+        "targets."),
     "xalgorix.oob": ("Blind-Vuln-Prüfung (OOB, öffentlicher Interactsh)",
                      "Blind-vuln check (OOB, public Interactsh)"),
     "xalgorix.oob.tip": (
@@ -611,10 +615,13 @@ _HELP: dict[str, tuple[tuple[str, str], tuple[str, str], tuple[str, str]]] = {
         ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
     "xalgorix.local": (
         ("Lokale/private Ziele erlauben", "Allow local/private targets"),
-        ("Xalgorix verweigert standardmäßig Loopback und private Adressen. Diese Option "
-         "erlaubt sie, nötig für eigene Testcontainer. Für Ziele im Internet aus lassen.",
-         "Xalgorix refuses loopback and private addresses by default. This option allows "
-         "them, needed for your own test containers. Leave off for internet targets."),
+        ("Xalgorix verweigert standardmäßig private und LAN-Adressen. Diese Option erlaubt "
+         "sie, nötig für eigene Testcontainer; diese über ihre Container- oder LAN-IP "
+         "ansprechen, nicht über 127.0.0.1 (die eigene Maschine sperrt Xalgorix immer). "
+         "Für Ziele im Internet aus lassen.",
+         "Xalgorix refuses private and LAN addresses by default. This option allows them, "
+         "needed for your own test containers; reach them by their container or LAN IP, not "
+         "127.0.0.1 (Xalgorix always blocks its own machine). Leave off for internet targets."),
         ("Xalgorix (KI-Web-Pentest)", "Xalgorix (AI web pentest)")),
     "xalgorix.oob": (
         ("Blind-Vuln-Prüfung (OOB)", "Blind-vuln check (OOB)"),

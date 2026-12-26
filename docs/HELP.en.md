@@ -154,9 +154,10 @@ options in the dialog:
 - **Xalgorix profile (ki)** — which ki profile Xalgorix uses as its language model. Like
   strix it needs a profile with a large **single** context, not the ARTEX profiles that
   are split across many slots.
-- **Allow local/private targets** — Xalgorix refuses loopback and private addresses by
-  default; switch this on for your own test containers, and leave it off for internet
-  targets.
+- **Allow local/private targets** — Xalgorix refuses private and LAN addresses by default;
+  switch this on for your own test containers, and reach them by their container or LAN IP,
+  not `127.0.0.1`/`localhost` (which Xalgorix always blocks as its own machine under host
+  networking). Leave it off for internet targets.
 - **Blind-vuln check (OOB)** — out-of-band verification via the public Interactsh server
   (reveals SSRF and blind injection). On by default; turn it off for sensitive targets so
   that no target-specific callbacks reach a third-party server.
