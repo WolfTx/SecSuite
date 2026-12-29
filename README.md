@@ -3,6 +3,16 @@
 
 # SecSuite
 
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3fb950"></a>
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
+  <img alt="GUI: PySide6" src="https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/Platform-Linux-6E7681?logo=linux&logoColor=white">
+  <img alt="Use: authorized only" src="https://img.shields.io/badge/Use-authorized%20only-d29922">
+</p>
+
+![SecSuite — the Website area: enter an address, pick the checks, run them, and analyze the output with a local AI](docs/img/secsuite-web.png)
+
 Graphical **control desk** for **authorized** security testing. Under one PySide6
 interface, SecSuite bundles three task types (local network, website, firmware), a
 Docker pentest toolbox, two sidecar images (OWASP ZAP, EMBA) and a local AI analysis
