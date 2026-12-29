@@ -466,7 +466,7 @@ class MainWindow(QMainWindow):
             return
 
         self._goto(PAGE_RESULTS)
-        self._append(f"\n===== Lauf {panel.category.value} — {outdir} =====")
+        self._append(f"\n===== {tr('log.run')} {panel.category.value} — {outdir} =====")
         self._runner = ScanRunner(items, outdir, firmware)
         # EMBA/Tools färben ihre Ausgabe mit ANSI — über _append_ansi strippen,
         # sonst steht der Log-Bereich voller Escape-Codes (unlesbares „Protokoll").
@@ -561,7 +561,7 @@ class MainWindow(QMainWindow):
     def _telem_reset(self, model: str) -> None:
         self._telem_model = model
         self._telem_ctx = self._slot_ctx()
-        self.telem_live.setText("▶  … misst …")
+        self.telem_live.setText(tr("telem.measuring"))
         self.telem_live.setVisible(True)
 
     @guard
@@ -574,8 +574,8 @@ class MainWindow(QMainWindow):
         el = d.get("_elapsed") or 0.0
         ctx_s = (f"{self._fmt_tok(used)}/{self._fmt_tok(self._telem_ctx)}"
                  if self._telem_ctx else self._fmt_tok(used))
-        parts = [f"▶ {dec:.1f} tok/s", f"{self._fmt_tok(gen)} Tok",
-                 f"Kontext {ctx_s}", f"Prefill {pre:.0f} tok/s"]
+        parts = [f"▶ {dec:.1f} tok/s", f"{self._fmt_tok(gen)} {tr('telem.tokens')}",
+                 f"{tr('telem.context')} {ctx_s}", f"Prefill {pre:.0f} tok/s"]
         dn, da = d.get("draft_n"), d.get("draft_n_accepted")
         if dn:
             parts.append(f"MTP {100 * (da or 0) / dn:.0f}%")
@@ -588,7 +588,7 @@ class MainWindow(QMainWindow):
             self.telem_hist.setVisible(True)
             self.telem_hist.appendPlainText(
                 f"{(self._telem_model or '?')[:24]:<24} {dec:5.1f} t/s dec · "
-                f"{pre:4.0f} t/s pre · {self._fmt_tok(gen)} Tok · "
+                f"{pre:4.0f} t/s pre · {self._fmt_tok(gen)} {tr('telem.tokens')} · "
                 f"ctx {self._fmt_tok(used)}{mtp} · TTFT {ttft:.1f}s · {el:.0f}s · {ts}")
 
     # ------------------------------------------------------------- KI-Auswertung ----
