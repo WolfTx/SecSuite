@@ -297,6 +297,8 @@ inactive.
 
 Results land under `~/SecSuite-Ergebnisse/<timestamp>-<type>/`.
 
+![The Results view: a scan's output with the local AI's structured summary, live token-rate telemetry and the model's reasoning (example)](docs/img/secsuite-ai.png)
+
 ## Security & good practice
 
 - **Protected interfaces** (`[network].protected_interfaces`) are only read and never

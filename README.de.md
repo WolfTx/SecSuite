@@ -309,6 +309,8 @@ ARTEX-Knöpfe inaktiv.
 
 Ergebnisse landen unter `~/SecSuite-Ergebnisse/<Zeitstempel>-<typ>/`.
 
+![Die Ergebnis-Ansicht: die Scan-Ausgabe mit der strukturierten KI-Zusammenfassung, Live-Telemetrie (Tokenrate) und dem Denkprozess des Modells (Beispiel)](docs/img/secsuite-ai.png)
+
 ## Sicherheit & gute Praxis
 
 - **Geschützte Interfaces** (`[network].protected_interfaces`) werden nur gelesen und
